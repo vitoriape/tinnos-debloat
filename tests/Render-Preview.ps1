@@ -1,10 +1,10 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # Draw the real form to an image without showing it or invoking run handlers.
 param([switch]$Details)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$null=[Reflection.Assembly]::LoadFile((Join-Path $root 'tinnosdebloat-win11.exe'))
+$null=[Reflection.Assembly]::LoadFile((Join-Path $root 'tinnos-debloat.exe'))
 [Windows.Forms.Application]::EnableVisualStyles()
 $form=[TinnosDebloat.Ui]::Create()
 $bitmap=$null
@@ -23,7 +23,7 @@ try {
     [Windows.Forms.Application]::DoEvents(); $form.PerformLayout()
     $bitmap=New-Object Drawing.Bitmap($form.Width,$form.Height)
     $form.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$form.Width,$form.Height)))
-    $docs=Join-Path $root 'docs'; $null=New-Item -Path $docs -ItemType Directory -Force
+    $docs=Join-Path $root 'assets'; $null=New-Item -Path $docs -ItemType Directory -Force
     $file=if ($Details) {'interface-details.png'} else {'interface.png'}
     $bitmap.Save((Join-Path $docs $file),[Drawing.Imaging.ImageFormat]::Png)
     Write-Output 'Interface preview rendered without deployment.'

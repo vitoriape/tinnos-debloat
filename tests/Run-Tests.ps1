@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -713,7 +713,7 @@ try {
             Assert ((Get-DeploymentStatus $checks @() $false @()) -eq 'Failed') 'Incomplete service change reported complete.'
         } finally {Reset-Engine}
     }
-    $exe=Join-Path $root 'tinnosdebloat-win11.exe'
+    $exe=Join-Path $root 'tinnos-debloat.exe'
     $assembly=[Reflection.Assembly]::LoadFile($exe)
     $type=$assembly.GetType('TinnosDebloat.Payload',$true)
     Test 'Portable EXE embeds all current PowerShell sources and defaults' {
@@ -795,7 +795,7 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
         function Walk-Controls($Control) { foreach ($child in $Control.Controls) {$child; Walk-Controls $child} }
         try {
             $controls=@(Walk-Controls $form)
-            Assert ($form.Text -eq 'TinnosDebloat-Win11') 'Unexpected product name.'
+            Assert ($form.Text -eq 'tinnos-debloat') 'Unexpected product name.'
             Assert (!@($controls | Where-Object {$_ -is [Windows.Forms.CheckBox] -or $_ -is [Windows.Forms.RadioButton]}).Count) 'Old app-action or Office toggles remain.'
             Assert ('EQUIP GEAR' -in $controls.Text -and 'REMOVE WASPS' -in $controls.Text) 'Action headings missing.'
             $gear=$form.Controls.Find('installList',$true)[0]
@@ -895,7 +895,7 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
     . (Join-Path $PSScriptRoot 'Test-CleanupFixes.ps1')
     Test 'EXE checksum sidecar matches the build' {
         $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-        Assert ((Get-Content -LiteralPath "$exe.sha256" -Raw).Trim() -eq "$hash  tinnosdebloat-win11.exe") 'Checksum mismatch.'
+        Assert ((Get-Content -LiteralPath "$exe.sha256" -Raw).Trim() -eq "$hash  tinnos-debloat.exe") 'Checksum mismatch.'
     }
     Write-Output "$script:passed tests passed. No deployment or restore-point operations executed."
 } finally {

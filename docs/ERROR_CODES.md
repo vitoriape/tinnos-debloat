@@ -1,8 +1,25 @@
-# Error codes
+# Error codes <img src="../assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
 
-TinnosDebloat-Win11 uses stable `TNO-xxx` identifiers in Details > Errors. The original message and recovery action appear beside each code. Codes are shared by the launcher and engine through `error-codes.json`.
+![Version](https://img.shields.io/badge/version-2.8.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
+
+<details>
+<summary><strong>Index</strong></summary>
+
+- [About](#about)
+- [Error Catalog](#error-catalog)
+
+</details>
+
+## About
+
+tinnos-debloat uses stable `TNO-xxx` identifiers in Details > Errors. The original message and recovery action appear beside each code. Codes are shared by the launcher and engine through `error-codes.json`.
 
 Codes describe a condition; severity determines whether it is an error, warning or pending action. `TNO-306` is normally a fallback warning. A pending reboot or profile cleanup must be resolved before complete removal can be confirmed. Vendor exit codes are displayed separately and do not replace these identifiers.
+
+## Error Catalog
+
+<details>
+<summary><strong>View Error Codes And Recovery Actions</strong></summary>
 
 | Code | Condition | Recovery action |
 | --- | --- | --- |
@@ -48,3 +65,9 @@ Codes describe a condition; severity determines whether it is an error, warning 
 An unclassified failure uses `TNO-900`. Keep its original message when reporting a problem so the cause can be investigated and assigned a more specific code.
 
 Process exit codes (`0`, `1`, `2`, `3010`) describe the overall run; see [Results in the README](../README.md#-results). Downloading never proves installation, and no error code bypasses activation, licensing or centrally managed policy.
+
+</details>
+
+---
+
+Copyright 2026 tinnos-debloat

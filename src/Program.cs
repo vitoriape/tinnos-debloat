@@ -12,7 +12,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("TinnosDebloat-Win11")]
+[assembly: AssemblyTitle("tinnos-debloat")]
 [assembly: AssemblyDescription("Windows 11 provisioning and Teams removal")]
 [assembly: AssemblyVersion("2.8.0.0")]
 
@@ -168,7 +168,7 @@ namespace TinnosDebloat
             MessageBox.Show("[TNO-905] The application could not display its window." + Environment.NewLine
                 + error.Message + Environment.NewLine + Environment.NewLine
                 + "Use the latest complete executable. Include this message when reporting the problem.",
-                "TinnosDebloat-Win11 - Startup error", MessageBoxButtons.OK, MessageBoxIcon.Error,
+                "tinnos-debloat - Startup error", MessageBoxButtons.OK, MessageBoxIcon.Error,
                 MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly);
         }
     }
@@ -389,7 +389,7 @@ namespace TinnosDebloat
 
         public MainForm()
         {
-            Text = "TinnosDebloat-Win11"; BackColor = Background; ForeColor = Color.White;
+            Text = "tinnos-debloat"; BackColor = Background; ForeColor = Color.White;
             Font = new Font("Segoe UI", 10); ClientSize = new Size(Math.Min(1420, Screen.PrimaryScreen.WorkingArea.Width - 48), Math.Min(790, Screen.PrimaryScreen.WorkingArea.Height - 70)); MinimumSize = new Size(1200, 700);
             using (Stream icon = Assembly.GetExecutingAssembly().GetManifestResourceStream("Brand.app.ico")) Icon = new Icon(icon);
             StartPosition = FormStartPosition.CenterScreen;
