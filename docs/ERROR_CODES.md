@@ -67,7 +67,3 @@ An unclassified failure uses `TNO-900`. Keep its original message when reporting
 Process exit codes (`0`, `1`, `2`, `3010`) describe the overall run; see [Results in the README](../README.md#-results). Downloading never proves installation, and no error code bypasses activation, licensing or centrally managed policy.
 
 </details>
-
----
-
-Copyright 2026 tinnos-debloat

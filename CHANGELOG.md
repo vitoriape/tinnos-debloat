@@ -12,9 +12,13 @@
 
 ## Unreleased
 
+### Documentation
+
+- Simplify documentation presentation and remove project-origin narratives.
+
 - Rename the repository, executable and displayed product to `tinnos-debloat`; retain existing runtime data paths, scheduled-task identifiers and run locks for compatibility.
 
-- Standardize documentation with indexes, collapsible sections, root-level image assets and copyright footers.
+- Standardize documentation with indexes, collapsible sections and root-level image assets.
 - Document isolated VirtualBox execution, ISO requirements, snapshot preservation and portable VM distribution.
 
 ## Historical Release Notes
@@ -172,8 +176,3 @@ The main window has three cards: **Equip Gear**, **Remove Wasps**, and a live **
 Both action columns have **Select all** and **Clear all**. Equip Gear includes the program choices plus Wallpaper and Lock screen; selecting all runs the same image-picker/confirmation flow, while cancellation keeps an image unchecked. Image entries never enter `InstallItems`. Remove Wasps groups actions under expandable **Apps**, **Services**, **Windows & appearance**, and **Manufacturer apps**. Collapsing a section preserves its checked actions. Bulk selection applies to every available section, including collapsed sections, but never includes another manufacturer's hidden actions. Select all also selects optional/high-impact service and policy actions; review the sections before applying changes. Switching device or manufacturer retains your selections for when that profile is shown again, but only currently available actions are serialized.
 
 The desktop preview shows the selected wallpaper and representative taskbar icons for the chosen programs, with a translucent-taskbar illustration when TranslucentTB is checked. It is a preview of the plan, not a live capture, an installation result, or a request to pin programs on the real taskbar. Checkboxes use custom drawing while retaining keyboard and accessibility behavior. Long cleanup labels can be read in full by hovering over the row. No image, installation or cleanup changes happen while selecting or previewing options.
-
-
----
-
-Copyright 2026 tinnos-debloat

@@ -43,11 +43,6 @@ installation; no Windows reinstall or custom image is needed.
 
 This project was created with assistance from OpenAI Codex.
 
-The name references the Lost City of Tinnos in *Tomb Raider III: Adventures of Lara
-Croft*. We are clearing annoying things out of Windows, much like dealing with
-those green flying enemies in Tinnos: the **Tinnos Wasps**. The stage's giant wasps
-are described in [Stella's Tinnos walkthrough](https://tombraiders.net/stella/walks/TR3walk/A3-tinnos.html).
-This is an independent utility with no affiliation with the game or its publishers.
 
 Cleanup includes Teams, a selectable list of built-in apps and specific services,
 plus desktop/taskbar preferences and dark mode. The exact scope is documented in
@@ -480,7 +475,3 @@ points. The preview is rendered from the real form without starting deployment.
 Developed by [Vitória Peçanha](https://github.com/vitoriape).
 
 </details>
-
----
-
-Copyright 2026 tinnos-debloat

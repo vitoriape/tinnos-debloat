@@ -300,7 +300,3 @@ change or cancel pending user-cleanup tasks created in a prior run.
 - [Power Automate installation types](https://learn.microsoft.com/en-us/power-automate/desktop-flows/install)
 
 </details>
-
----
-
-Copyright 2026 tinnos-debloat

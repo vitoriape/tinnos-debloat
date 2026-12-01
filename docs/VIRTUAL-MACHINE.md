@@ -100,7 +100,3 @@ per-file limits and storage/bandwidth quotas; it is not unlimited VM backup spac
 
 References: [VirtualBox manual](https://download.virtualbox.org/virtualbox/7.2.0/UserManual.pdf),
 [GitHub large files](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github).
-
----
-
-Copyright 2026 tinnos-debloat
