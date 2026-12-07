@@ -504,7 +504,7 @@ try {
         }
         try {
             Throws {Set-SelectedDesktopSetting DarkMode}
-            Assert ((& $module {$script:Writes -join ','}) -eq 'AppsUseLightTheme=0,SystemUsesLightTheme=0') 'Available profile did not get dark mode.'
+            Assert ((& $module {$script:Writes -join ','}) -eq 'AppsUseLightTheme=0,SystemUsesLightTheme=0,UI Theme=4') 'Available profile did not get dark mode.'
             Assert ((& $module {$script:Report.Issues[0].Code}) -eq 'TNO-503') 'Inaccessible profile not reported.'
         } finally {Reset-Engine}
     }
@@ -791,15 +791,15 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
     }
     Test 'Interface separates installation and removal, labels every action and serializes exact selections' {
         Add-Type -AssemblyName System.Windows.Forms
-        $form=$assembly.GetType('TinnosDebloat.Ui').GetMethod('Create').Invoke($null,@())
+        $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
         function Walk-Controls($Control) { foreach ($child in $Control.Controls) {$child; Walk-Controls $child} }
         try {
             $controls=@(Walk-Controls $form)
-            Assert ($form.Text -eq 'tinnos-debloat') 'Unexpected product name.'
-            Assert (!@($controls | Where-Object {$_ -is [Windows.Forms.CheckBox] -or $_ -is [Windows.Forms.RadioButton]}).Count) 'Old app-action or Office toggles remain.'
-            Assert ('EQUIP GEAR' -in $controls.Text -and 'REMOVE WASPS' -in $controls.Text) 'Action headings missing.'
+            Assert ($form.Text -eq 'TinnosDebloat-Win11') 'Unexpected product name.'
+            Assert (@($controls | Where-Object {$_ -is [Windows.Forms.CheckBox]}).Count -eq 1) 'Taskbar pin option missing.'
+            Assert (@($controls | Where-Object {$_.Text -match 'Pickups'}).Count -ge 1 -and @($controls | Where-Object {$_.Text -match 'No More Wasps'}).Count -ge 1) 'Sidebar pages missing.'
             $gear=$form.Controls.Find('installList',$true)[0]
-            Assert ($gear.Items.Count -eq 6 -and $gear.CheckedItems.Count -eq 3) 'Equipment choices missing.'
+            Assert ($gear.Items.Count -eq 4 -and $gear.CheckedItems.Count -eq 3) 'Equipment choices missing.'
             $choices=$form.Controls.Find('cleanupApps',$true)[0]
             Assert ($form.VisibleCleanupCount -eq @((Get-Content (Join-Path $root 'debloat-catalog.json') -Raw | ConvertFrom-Json) | Where-Object {$_.PSObject.Properties['Vendor'] -eq $null -or $_.Vendor -notin @('Dell','ASUS')}).Count) 'Removal choices differ from the engine catalog.'
             Assert (@(($form.SelectedConfiguration() | ConvertFrom-Json).RemoveItems).Count -lt $form.VisibleCleanupCount) 'High impact services must require selection.'
@@ -815,31 +815,25 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
             Assert ($null -eq $selected.PSObject.Properties['IncludeAccess'] -and $null -eq $selected.PSObject.Properties['AppMode']) 'Removed configuration options still generated.'
             Assert ($form.Controls.Find('detailTabs',$true)[0].TabPages.Count -eq 2) 'Results tab remains.'
             $actions=@($controls | Where-Object {$_ -is [Windows.Forms.Button]})
-            Assert ('Apply changes' -in $actions.Text -and 'Activity' -in $actions.Text -and @($actions | Where-Object Text -eq 'Select all').Count -eq 2 -and @($actions | Where-Object Text -eq 'Clear all').Count -eq 2) 'Selection/apply controls missing.'
+            Assert ('Debloat' -in $actions.Text -and @($actions | Where-Object {$_.Text -like '*Select all'}).Count -eq 2 -and @($actions | Where-Object {$_.Text -like '*Clear all'}).Count -eq 2) 'Selection/apply controls missing.'
             Assert ($form.Controls.Find('selectionHelp',$true).Count -eq 0 -and $form.Controls.Find('wallpaperButton',$true).Count -eq 0 -and $form.Controls.Find('imageSelection',$true).Count -eq 0) 'Removed interface clutter remains.'
-            Assert ($form.Controls.Find('brandTitle',$true)[0].Text -ceq 'TINNOS DEBLOAT') 'Header text changed.'
+            Assert ($form.Controls.Find('brandTitle',$true).Count -eq 0) 'Product name should only be in the title bar.'
             Assert ($form.Controls.Find('desktopPreview',$true).Count -eq 1) 'Desktop preview missing.'
-            foreach ($name in @('gearHelp','waspsHelp')) {
-                $help=$form.Controls.Find($name,$true)[0]
-                Assert ($help.Text -eq '?' -and $help.AccessibleDescription.Length -gt 30) 'Contextual help guidance missing.'
-            }
             Assert (!@($controls | Where-Object {($_ -is [Windows.Forms.CheckBox] -or $_ -is [Windows.Forms.Button]) -and $_.Text -match 'PT-BR|English|Audit|reports'}).Count) 'Removed control still exists.'
-            Assert (@($controls | Where-Object {$_ -is [Windows.Forms.ComboBox]}).Count -eq 2) 'Device selectors missing.'
-            $device=$form.Controls.Find('deviceType',$true)[0]; $vendor=$form.Controls.Find('manufacturer',$true)[0]
-            $device.SelectedIndex=1; $vendor.SelectedIndex=1
-            $selected=$form.SelectedConfiguration() | ConvertFrom-Json
-            Assert ('MyASUS' -in $selected.RemoveItems -and 'ASUSArmouryCrate' -in $selected.RemoveItems -and 'DellSupportAssist' -notin $selected.RemoveItems) 'ASUS scope failed.'
-            $vendor.SelectedIndex=2
-            $selected=$form.SelectedConfiguration() | ConvertFrom-Json
-            Assert ('DellSupportAssist' -in $selected.RemoveItems -and 'DellRecoveryHelpers' -in $selected.RemoveItems -and 'MyASUS' -notin $selected.RemoveItems) 'Dell scope failed.'
-            $device.SelectedIndex=0
-            $selected=$form.SelectedConfiguration() | ConvertFrom-Json
-            Assert ('DellSupportAssist' -notin $selected.RemoveItems -and 'MyASUS' -notin $selected.RemoveItems -and !$vendor.Enabled) 'Desktop OEM cleanup leaked.'
+            Assert (@($controls | Where-Object {$_ -is [Windows.Forms.ComboBox]}).Count -eq 0) 'Manual hardware selectors remain.'
+            foreach ($case in @(@('ASUSTeK COMPUTER INC.', $true, 'MyASUS', 'DellSupportAssist'), @('Dell Inc.', $false, 'DellSupportAssist', 'MyASUS'), @('Unknown', $false, '', 'DellSupportAssist'))) {
+                $scoped=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity($case[0],$case[1])))
+                try {
+                    $scoped.SelectAllCleanup($true); $selected=$scoped.SelectedConfiguration() | ConvertFrom-Json
+                    if ($case[2]) {Assert ($case[2] -in $selected.RemoveItems) 'Detected OEM actions missing.'}
+                    Assert ($case[3] -notin $selected.RemoveItems) 'Another manufacturer leaked.'
+                } finally {$scoped.Dispose()}
+            }
             Assert (!@($controls | Where-Object {$_.Text -match 'ODT|Browse|Enterprise'}).Count) 'Installer picker or Enterprise selection remains.'
         } finally {$form.Dispose()}
     }
     Test 'In-app results decode the worker message and display failures with recovery and activation state' {
-        $form=[TinnosDebloat.Ui]::Create()
+        $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
         try {
             $json=@{Status='CompletedWithIssues';Applications=@(@{Name='Chrome';Status='Failed';ErrorCode='TNO-400';Error='vendor failure'});Issues=@(@{Code='TNO-400';Title='Installer failed';Message='vendor failure';Action='Check vendor exit';NativeCode=1603;Severity='Error'});Activation=@{Status='Deferred';Reason='No sign-in attempted'};Checks=@(@{Name='TeamsCompletelyAbsent';Pass=$true;Required=$true;Detail='all users checked'})} | ConvertTo-Json -Depth 8 -Compress
             $wire='TINNOS_RESULT:'+([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
@@ -854,7 +848,7 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
         } finally {$form.Dispose()}
     }
     Test 'Live errors and success updates appear before completion and final errors are deduplicated' {
-        $form=[TinnosDebloat.Ui]::Create()
+        $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
         try {
             $issue=@{Code='TNO-500';Title='Removal incomplete';Message='App is busy';Stage='Paint';Severity='Error';Action='Close Paint and retry';NativeCode=5}
             $event=@{Kind='Issue';Task='Paint';Message='App is busy';Issue=$issue}|ConvertTo-Json -Depth 6 -Compress
@@ -872,7 +866,7 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
     Test 'GUI startup works without console handles and startup failures reach the error handler' {
         $probe=Join-Path $work 'StartupProbe.exe'
         $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-        $arguments=@('/nologo','/target:winexe','/platform:x64','/main:TinnosDebloat.StartupProbe',"/out:$probe",'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll')
+        $arguments=@('/nologo','/target:winexe','/platform:x64','/main:TinnosDebloat.StartupProbe',"/out:$probe",'/reference:System.Management.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll')
         foreach($file in [TinnosDebloat.Payload]::Files) {$arguments+="/resource:$root\$file,Payload.$file"}
         $arguments+="/resource:$root\assets\app.ico,Brand.app.ico"
         $arguments+="/resource:$root\assets\emblem.png,Brand.emblem.png"
@@ -893,6 +887,10 @@ $sample='Vit'+[char]0x00f3+'ria '+[char]0x2014+' '+[char]0x65e5
         }
     }
     . (Join-Path $PSScriptRoot 'Test-CleanupFixes.ps1')
+    . (Join-Path $PSScriptRoot 'Test-LocalProvisioning.ps1')
+    . (Join-Path $PSScriptRoot 'Test-RunExperience.ps1')
+    & (Join-Path $PSScriptRoot 'Test-Completion.ps1') -ExecutablePath $exe
+    & (Join-Path $PSScriptRoot 'Test-Baseline.ps1') -ExecutablePath $exe
     Test 'EXE checksum sidecar matches the build' {
         $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
         Assert ((Get-Content -LiteralPath "$exe.sha256" -Raw).Trim() -eq "$hash  tinnos-debloat.exe") 'Checksum mismatch.'

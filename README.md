@@ -4,7 +4,7 @@ Windows 11 cleanup and workstation provisioning, with a restore point before dep
 
 <div align="center">
 
-![version](https://img.shields.io/badge/version-2.8.0-dab467.svg)
+![version](https://img.shields.io/badge/version-2.9.0-dab467.svg)
 ![status](https://img.shields.io/badge/status-preview-64748b.svg)
 ![platform](https://img.shields.io/badge/Windows_11-x64-0078D4.svg)
 ![launcher](https://img.shields.io/badge/C%23-WinForms-512BD4.svg)
@@ -35,36 +35,35 @@ Windows 11 cleanup and workstation provisioning, with a restore point before dep
 
 ## About
 
-**tinnos-debloat** prepares an existing Windows 11 installation for work. It
-installs selected Microsoft 365 Apps for Business, Chrome and Google Drive, removes
-selected unwanted apps and disables selected services, then checks the resulting state. A
-failed app is reported and skipped while the others continue. It works on the running Windows
-installation; no Windows reinstall or custom image is needed.
+**tinnos-debloat** prepares Windows 11 workstations through selected cleanup,
+application installation and appearance changes. Actions apply to the running
+installation. Review selections and the Yes/No confirmation before choosing
+**Debloat**; No is the default. A restore point is requested before deployment.
 
-This project was created with assistance from OpenAI Codex.
-
-
-Cleanup includes Teams, a selectable list of built-in apps and specific services,
-plus desktop/taskbar preferences and dark mode. The exact scope is documented in
-the [removal and service checklist](docs/DEBLOAT.md). Windows Update, Defender,
-shared frameworks and personal documents are preserved.
-
-![tinnos-debloat interface](assets/interface.png)
-
-| Component | Behavior |
+| Area | Purpose |
 | --- | --- |
-| Microsoft 365 Apps for Business | Official ODT, `O365BusinessRetail`, 64-bit, Current Channel |
-| Word, Excel, PowerPoint | Included in Office; verified when Office installation is selected |
-| OneNote, Access, OneDrive, classic and new Outlook | Always excluded from the Office deployment; existing standalone products/documents are not force-deleted |
-| Teams | Always excluded from Office; Teams removal runs only when its Uninstall entry is checked |
-| New Outlook | Its Windows Store package is removed only when the corresponding Uninstall entry is checked |
-| Chrome | Official Google Enterprise MSI; browser associations configured only in Install mode |
-| Google Drive for desktop | Official installer; no Docs/Sheets/Slides shortcuts or requested desktop shortcut |
-| Built-in apps and services | REMOVE WASPS checklist; exact packages/services, independent steps and final checks |
-| Power Automate, Feedback Hub and Xbox Live | Store/desktop Power Automate selection; Feedback Hub and Xbox apps/services are covered by the existing selections |
-| Dell / ASUS utilities | Specific utility selections and registered uninstallers; hardware drivers and shared core services are preserved |
-| Desktop and taskbar | Hide desktop icons without deleting files; hide search and Widgets news/weather |
-| Dark mode | Windows and app theme preferences for existing local user profiles |
+| Pickups | Select applications and add local installers. Added installers stay checked; remove them using the X. |
+| No More Wasps | Select Windows, application and service cleanup options. |
+| Camera Mode | Choose wallpaper and lock-screen images with independent previews and X removal controls. |
+| Preview / Logs | Review the desktop preview and retain detailed activity and completion results. |
+
+CPU and RAM charts use measured values. The first valid reading is retained in
+`%ProgramData%/TinnosDebloat-Win11/baseline.json`; BEFORE uses that original
+machine baseline on later runs. Invalid readings are not stored, and corrupt or
+foreign-machine baseline files are rejected. This legacy data path is retained
+for compatibility with previous installations.
+
+Version 2.9.0 includes final completion summaries, verified TranslucentTB handling,
+yellow-gold Windows accent settings, dark Windows/app/Office preferences and
+selected taskbar cleanup. Results can require signing out or restarting; the tool
+reports pending actions rather than claiming they already succeeded.
+
+**Release status:** 2.9.0 is a preview. Compilation and read-only interface,
+baseline and completion tests pass. The provisioning regression suite could not
+run because the local antivirus blocked importing `Provisioning.psm1`. These
+checks do not establish that the deployment engine is cleared by antivirus or
+validated on a clean Windows installation. Do not disable protection to run it;
+review the detection through your security process before deployment.
 
 ## Technology
 
@@ -104,16 +103,15 @@ upgrading the executable does not orphan previous runs or baseline measurements.
 
 ### Interface selections
 
-The screen has two always-visible lists. **Checked means execute the named
-action. Unchecked means leave it alone.** Start executes the selected actions;
-Details shows the live Log and Errors. There is no App Action mode selector or
-Office-options panel. A small jade pendant in the upper-right corner is a visual
-reference to the game's artifacts.
+Use the three sidebar pages to review selections. Checked built-in actions run;
+unchecked actions remain untouched. Added installer files stay checked until
+removed through X. **Debloat** requests confirmation before any deployment.
 
-| List | Entries | What checking means |
-| --- | --- | --- |
-| **EQUIP GEAR** | Install Google Drive, Install Microsoft 365 Office, Install Google Chrome | Download the official installer and install the selected application |
-| **REMOVE WASPS** | Uninstall (app), Deactivate (service), Hide (UI item), Enable dark mode | Execute exactly the action named on that line |
+| Page | Selections |
+| --- | --- |
+| Pickups | Office, Chrome, Google Drive, TranslucentTB and supported local installer files |
+| No More Wasps | Application/service cleanup, Windows appearance and taskbar settings |
+| Camera Mode | Wallpaper and lock-screen images, each with its own preview/removal control |
 
 Office is fixed to **Business, PT-BR, 64-bit, Current Channel**, including Word,
 Excel and PowerPoint. Teams, OneNote, OneDrive, Access, classic Outlook and new
@@ -123,7 +121,7 @@ alone. An already installed standalone OneDrive or Outlook product is not remove
 merely by excluding it from a new Office deployment.
 
 All removal entries, including Teams, can be unchecked. No selected actions means
-Start performs no deployment. The supplied defaults select the built-in app
+Debloat performs no deployment. The supplied defaults select the built-in app
 removals, common background-service changes, desktop/taskbar settings and dark
 mode. Higher impact services such as BitLocker management, biometrics, Smart Card,
 Server/SMB, Remote Desktop Services and the Remote Desktop Connection client start
@@ -135,6 +133,14 @@ Selections are saved in the run's working configuration as `InstallItems` and `R
 the supplied `config.example.json` shows the same defaults as the interface.
 
 ![Live task details (illustrative events, no installation)](assets/interface-details.png)
+
+### Local Installer Configuration
+
+`LocalInstallers` is the selected list of existing local installer paths.
+`GcpwRegPath` optionally supplies a validated GCPW registry file; keep real tokens
+and credential files outside Git. `PinInstalledApps` is false by default and
+cannot be combined with the `EmptyTaskbar` removal action. Invalid selections
+fail validation before deployment. Review unfamiliar installers before adding them.
 
 ### Official downloads
 
@@ -182,9 +188,9 @@ shortcuts left by earlier installations. Hiding desktop icons leaves those files
 
 1. Copy [tinnos-debloat.exe](tinnos-debloat.exe?raw=true) to the target device.
 2. Open it and approve the Windows administrator request.
-3. Select what to install under EQUIP GEAR and what to uninstall/deactivate under REMOVE WASPS.
-4. Select **Start**. Only selected actions run; Office language is always PT-BR.
-5. Select **Details** for the live Log and Errors tabs. The status line follows the current task.
+3. Review Pickups, No More Wasps and Camera Mode selections.
+4. Select **Debloat** and confirm Yes. Only selected actions run; Office language is always PT-BR.
+5. Open **Logs** to follow activity, errors and the final completion summary.
 
 Opening the app does not deploy anything. Closing is blocked while an operation
 is running, so installers are not interrupted by closing the window.
@@ -197,8 +203,9 @@ with the rebuilt executable from this version.
 
 The executable is unsigned. Sign release binaries and scripts with your normal
 publisher certificate where managed distribution requires it. This build has been
-compiled and tested without a live deployment; validate on Windows 11 test devices
-before broad rollout.
+compiled and tested with read-only UI checks, but the provisioning suite is
+blocked by the local antivirus detection noted above. Review that detection before
+any live-machine validation or rollout.
 
 ### Unattended execution
 
@@ -260,7 +267,7 @@ does not invoke it.
 <details>
 <summary><strong>View Restore Point</strong></summary>
 
-**Start** attempts to create and verify a Windows restore point before application
+**Debloat** attempts to create and verify a Windows restore point before application
 removal, policy changes or installation. System protection is enabled on the
 Windows system drive using the supported cmdlet when policy permits it.
 Policy-disabled restore is reported and is not overridden.
@@ -292,7 +299,7 @@ other selections continue. Detached profile containers must be attached to be co
 
 ```mermaid
 flowchart TD
-    A[Select EQUIP GEAR and REMOVE WASPS] --> B[Start]
+    A[Select Pickups and No More Wasps] --> B[Start]
     B --> C{Any action selected?}
     C -->|No| D[No changes]
     C -->|Yes| E[Inventory requested components]
@@ -442,6 +449,9 @@ No NuGet packages or third-party build tools are required:
 ```powershell
 .\Build.ps1
 .\tests\Run-Tests.ps1
+.\tests\Test-Interface.ps1
+.\tests\Test-Baseline.ps1
+.\tests\Test-Completion.ps1
 ```
 
 Tests inspect embedded sources, manifest, arguments, configuration, XML, absence

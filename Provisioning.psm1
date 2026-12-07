@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # Also applies to direct module use and the per-user cleanup/activation helpers.
@@ -95,7 +95,7 @@ function Get-OfficeProductId([string]$LicenseEdition) {
 function Read-DeploymentConfig([string]$Path) {
     $inputConfig = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
     if ($null -eq $inputConfig -or $inputConfig -isnot [pscustomobject]) { throw (New-TinnosError 'TNO-100' 'Configuration must be a JSON object.') }
-    $allowed = @('LicenseEdition','Architecture','Languages','Channel','AppMode','InstallItems','RemoveItems','WallpaperPath','LockScreenPath')
+    $allowed = @('LicenseEdition','Architecture','Languages','Channel','AppMode','InstallItems','RemoveItems','WallpaperPath','LockScreenPath','LocalInstallers','GcpwRegPath','PinInstalledApps')
     foreach ($property in $inputConfig.PSObject.Properties) {
         $key = $property.Name
         if ($key -notin $allowed) { throw "Unknown configuration field: $key" }
@@ -125,6 +125,13 @@ function Read-DeploymentConfig([string]$Path) {
             throw (New-TinnosError 'TNO-100' "$field must point to an existing JPG, PNG or BMP file.")
         }
     }
+    $localInstallers=@(Get-Value $inputConfig 'LocalInstallers' @())
+    foreach ($file in $localInstallers) { Assert-LocalInstaller $file }
+    $gcpw=Get-Value $inputConfig 'GcpwRegPath' ''
+    if ($gcpw) {Assert-GcpwRegistryFile $gcpw}
+    $pin=Get-Value $inputConfig 'PinInstalledApps' $false
+    if ($pin -isnot [bool]) {throw 'PinInstalledApps must be a boolean.'}
+    if ($pin -and 'EmptyTaskbar' -in $removeItems) {throw 'Choose either EmptyTaskbar or PinInstalledApps, not both.'}
     $removeItems = @($removeItems | Select-Object -Unique)
     [pscustomobject]@{
         LicenseEdition=$edition; ProductId=(Get-OfficeProductId $edition); Architecture=[string]$architecture
@@ -134,6 +141,7 @@ function Read-DeploymentConfig([string]$Path) {
         RemoveItems=$removeItems
         WallpaperPath=(Get-Value $inputConfig 'WallpaperPath' '')
         LockScreenPath=(Get-Value $inputConfig 'LockScreenPath' '')
+        LocalInstallers=$localInstallers; GcpwRegPath=$gcpw; PinInstalledApps=$pin
         IncludeAccess=$false; ExcludeOneDrive=$true; ExcludeNewOutlook=$true
     }
 }
@@ -920,7 +928,7 @@ function Get-DeploymentChecks($Config, $Office, $Teams, $Policies, $Google, [str
             $verified=$false
             try {
                 if ($Config.AppMode -eq 'Download') {$artifact=Get-Value $app.Detail 'Artifact' ''; $verified=$app.Status -eq 'Downloaded' -and $artifact -and (Test-Path -LiteralPath $artifact -PathType Leaf)}
-                else {$verified=$app.Status -in @('Installed','AlreadyInstalled') -and @(Get-TranslucentTBPackage).Count -gt 0}
+                else {$verified=$app.Status -in @('Installed','AlreadyInstalled') -and (Test-TranslucentTBReady)}
             } catch {$verified=$false}
             $checks+=[pscustomobject]@{Name='TranslucentTB';Pass=[bool]$verified;Required=$true;Category='Application';Detail=$app;ErrorCode='TNO-404'}
             continue
@@ -1225,16 +1233,111 @@ function Remove-DesktopUtility([string]$Id, [string]$Directory, [switch]$UserCon
     return [pscustomobject]@{Status='Removed';ProductId=$Id}
 }
 
+function Read-SafeXml([string]$Path) {
+    $settings=New-Object Xml.XmlReaderSettings
+    $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit; $settings.XmlResolver=$null
+    $reader=[Xml.XmlReader]::Create($Path,$settings)
+    try {$document=New-Object Xml.XmlDocument; $document.XmlResolver=$null; $document.Load($reader); return ,$document}
+    finally {$reader.Dispose()}
+}
+
+function Test-OwnedTaskbarLayout([string]$Path) {
+    if (!$Path) {return $false}
+    $full=[IO.Path]::GetFullPath($Path)
+    $runs=[IO.Path]::GetFullPath((Join-Path $env:ProgramData 'TinnosDebloat-Win11\Runs'))+'\'
+    if ($full.StartsWith($runs,[StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($full) -eq 'taskbar-layout.xml') {return $true}
+    return [IO.Path]::GetFileName($full) -eq 'tinnos-empty-taskbar.xml' -and $full -match '\\AppData\\Local\\TinnosDebloat-Win11\\Taskbar\\'
+}
+
+function Assert-TaskbarPolicy([string]$Hive) {
+    foreach ($root in @('HKLM:',$Hive) | Where-Object {$_}) {
+        $key="$root\Software\Policies\Microsoft\Windows\Explorer"
+        if (Test-Path -LiteralPath $key) {
+            $values=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+            $layout=Get-Value $values 'StartLayoutFile' ''
+            if (($layout -and !($root -eq $Hive -and (Test-OwnedTaskbarLayout $layout))) -or (Get-Value $values 'TaskbarLayoutXML' '')) {
+                throw (New-TinnosError 'TNO-202' 'A managed taskbar layout exists. It was preserved; change the assigned layout centrally.')
+            }
+        }
+    }
+    $mdm='HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Start'
+    if (Test-Path -LiteralPath $mdm) {
+        $values=Get-ItemProperty -LiteralPath $mdm -ErrorAction Stop
+        foreach ($name in @('StartLayout','TaskbarLayout','TaskbarLayoutXML')) {
+            if (Get-Value $values $name '') {throw (New-TinnosError 'TNO-202' 'An assigned MDM Start/taskbar layout was preserved.')}
+        }
+    }
+}
+
+function Assert-ProfileChildPath($Profile,[string]$Path) {
+    $root=[IO.Path]::GetFullPath($Profile.LocalPath).TrimEnd('\')
+    $full=[IO.Path]::GetFullPath($Path)
+    if (!$full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Taskbar path is outside its owning profile.'}
+    for ($parent=$full; $parent.Length -gt $root.Length; $parent=[IO.Path]::GetDirectoryName($parent)) {
+        if ((Test-Path -LiteralPath $parent) -and ((Get-Item -LiteralPath $parent -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Redirected taskbar path was preserved.'}
+    }
+}
+
+function Clear-ProfileTaskbar([string]$Hive,$Profile) {
+    $folder=Join-Path $Profile.LocalPath 'AppData\Local\TinnosDebloat-Win11\Taskbar'
+    $shortcuts=Join-Path $Profile.LocalPath 'AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    Assert-ProfileChildPath $Profile $folder; Assert-ProfileChildPath $Profile $shortcuts
+    $backup=Join-Path $folder ('Backups\'+[guid]::NewGuid().ToString('N'))
+    Assert-ProfileChildPath $Profile $backup
+    $null=New-Item -Path $backup -ItemType Directory -Force
+    $key="$Hive\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"
+    if (Test-Path -LiteralPath $key) {Get-ItemProperty -LiteralPath $key -ErrorAction Stop | Export-Clixml -LiteralPath (Join-Path $backup 'taskband.clixml') -ErrorAction Stop}
+    $pins=@(if (Test-Path -LiteralPath $shortcuts) {Get-ChildItem -LiteralPath $shortcuts -Filter '*.lnk' -File -Force -ErrorAction Stop})
+    foreach ($pin in $pins) {Assert-ProfileChildPath $Profile $pin.FullName; Copy-Item -LiteralPath $pin.FullName -Destination (Join-Path $backup $pin.Name) -ErrorAction Stop}
+    # Only pin-list values and shortcuts are removed; application files are preserved.
+    if (Test-Path -LiteralPath $key) {
+        $values=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+        foreach ($name in @('Favorites','FavoritesResolve')) {
+            if ($null -ne $values.PSObject.Properties[$name]) {Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction Stop}
+        }
+    }
+    foreach ($pin in $pins) {Remove-Item -LiteralPath $pin.FullName -Force -ErrorAction Stop}
+    $path=Join-Path $folder 'tinnos-empty-taskbar.xml'
+    Assert-ProfileChildPath $Profile $path
+    $xml='<LayoutModificationTemplate xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification" xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout" xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout" Version="1"><CustomTaskbarLayoutCollection PinListPlacement="Replace"><defaultlayout:TaskbarLayout><taskbar:TaskbarPinList /></defaultlayout:TaskbarLayout></CustomTaskbarLayoutCollection></LayoutModificationTemplate>'
+    [IO.File]::WriteAllText($path,$xml,(New-Object Text.UTF8Encoding($false)))
+    $policy="$Hive\Software\Policies\Microsoft\Windows\Explorer"
+    $null=New-Item -Path $policy -Force
+    $null=New-ItemProperty -LiteralPath $policy -Name StartLayoutFile -Value $path -PropertyType String -Force
+    Set-VerifiedDword $policy 'LockedStartLayout' 1
+    Send-DeploymentEvent 'Success' 'EmptyTaskbar' "Pin backup: $backup. Empty replacement layout saved; sign out and back in to clear the Explorer cache."
+    [pscustomobject]@{Backup=$backup;Layout=$path}
+}
+
+function Test-ProfileTaskbarEmpty([string]$Hive,$Profile) {
+    $key="$Hive\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"
+    if (Test-Path -LiteralPath $key) {
+        $values=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+        foreach ($name in @('Favorites','FavoritesResolve')) {if ($null -ne (Get-Value $values $name)) {return $false}}
+    }
+    $shortcuts=Join-Path $Profile.LocalPath 'AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    Assert-ProfileChildPath $Profile $shortcuts
+    if ((Test-Path -LiteralPath $shortcuts) -and @(Get-ChildItem -LiteralPath $shortcuts -Filter '*.lnk' -File -Force -ErrorAction Stop).Count) {return $false}
+    $policy="$Hive\Software\Policies\Microsoft\Windows\Explorer"
+    if (!(Test-Path -LiteralPath $policy)) {return $false}
+    $values=Get-ItemProperty -LiteralPath $policy -ErrorAction Stop
+    $path=Get-Value $values 'StartLayoutFile' ''
+    if (!(Test-OwnedTaskbarLayout $path) -or !(Test-Path -LiteralPath $path)) {return $false}
+    $xml=Read-SafeXml $path
+    return $xml.DocumentElement.CustomTaskbarLayoutCollection.PinListPlacement -eq 'Replace' -and @($xml.SelectNodes('//*[local-name()="TaskbarPinList"]/*')).Count -eq 0
+}
+
 function Assert-LocalDesktopSettings([string]$Setting, [string]$Hive) {
     # Inspect effective policy for this preference, not blanket domain membership.
     # Existing GPO/MDM values are never changed by the preference writer.
     if ($Setting -eq 'EmptyStartMenu') {Assert-StartMenuSupport}
+    if ($Setting -eq 'EmptyTaskbar') {Assert-TaskbarPolicy $Hive;Assert-LocalDesktopSettings TaskbarSearch $Hive;Assert-LocalDesktopSettings TaskbarWidgets $Hive}
     $rules=@(switch ($Setting) {
-        'EmptyStartMenu' {,@('Software\Policies\Microsoft\Windows\Explorer','ConfigureStartPins','{"pinnedList":[]}');,@('Software\Policies\Microsoft\Windows\Explorer','HideRecommendedSection',1);,@('Software\Microsoft\Windows\CurrentVersion\Policies\Explorer','NoStartMenuMorePrograms',1)}
+        'EmptyStartMenu' {,@('Software\Policies\Microsoft\Windows\Explorer','ConfigureStartPins','{"pinnedList":[]}');,@('Software\Policies\Microsoft\Windows\Explorer','HideRecommendedSection',1);,@('Software\Microsoft\Windows\CurrentVersion\Policies\Explorer','NoStartMenuMorePrograms',3)}
         'DesktopIcons' {,@('Software\Microsoft\Windows\CurrentVersion\Policies\Explorer','NoDesktop',1)}
         'TaskbarSearch' {,@('Software\Policies\Microsoft\Windows\Windows Search','SearchOnTaskbarMode',0)}
         'TaskbarWidgets' {,@('Software\Policies\Microsoft\Dsh','AllowNewsAndInterests',0)}
-        'DarkMode' {,@('Software\Policies\Microsoft\Windows\Personalization','PersonalColors_Light',0)}
+        'DarkMode' {,@('Software\Policies\Microsoft\Windows\Personalization','PersonalColors_Light',0);,@('Software\Policies\Microsoft\Office\16.0\Common','default ui theme',4)}
         'AccentGold' {,@('Software\Policies\Microsoft\Windows\Personalization','NoChangingColor',0)}
         'BackgroundMoss' {,@('Software\Microsoft\Windows\CurrentVersion\Policies\System','Wallpaper','');,@('Software\Policies\Microsoft\Windows\Personalization','NoChangingWallPaper',0)}
     })
@@ -1287,12 +1390,36 @@ function Get-DesktopPreferenceValues([string]$Setting) {
         'EmptyStartMenu' {
             ,@('Software\Policies\Microsoft\Windows\Explorer','ConfigureStartPins','{"pinnedList":[]}', 'String')
             ,@('Software\Policies\Microsoft\Windows\Explorer','HideRecommendedSection',1,'DWord')
-            ,@('Software\Microsoft\Windows\CurrentVersion\Policies\Explorer','NoStartMenuMorePrograms',1,'DWord')
+            ,@('Software\Microsoft\Windows\CurrentVersion\Policies\Explorer','NoStartMenuMorePrograms',3,'DWord')
+            ,@($advanced,'Start_TrackDocs',0,'DWord')
+            ,@($advanced,'Start_IrisRecommendations',0,'DWord')
+            ,@($advanced,'Start_AccountNotifications',0,'DWord')
+            ,@($advanced,'Start_TrackProgs',0,'DWord')
+            ,@($advanced,'Start_ShowRecentlyAddedApps',0,'DWord')
+        }
+        'BestPerformance' {
+            ,@('Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects','VisualFXSetting',2,'DWord')
+            ,@('Control Panel\Desktop\WindowMetrics','MinAnimate','0','String')
+            ,@('Control Panel\Desktop','DragFullWindows','0','String')
+            ,@('Control Panel\Desktop','FontSmoothing','0','String')
+            ,@('Control Panel\Desktop','UserPreferencesMask','9012038010000000','Binary')
+            ,@($advanced,'ListviewAlphaSelect',0,'DWord')
+            ,@($advanced,'ListviewShadow',0,'DWord')
+            ,@($advanced,'TaskbarAnimations',0,'DWord')
+            ,@('Software\Microsoft\Windows\DWM','EnableAeroPeek',0,'DWord')
+        }
+        'DynamicLighting' {
+            ,@('Software\Microsoft\Lighting','AmbientLightingEnabled',0,'DWord')
+            ,@('Software\Microsoft\Lighting','ControlledByForegroundApp',0,'DWord')
         }
         'DesktopIcons' {,@($advanced,'HideIcons',1,'DWord')}
         'TaskbarSearch' {,@('Software\Microsoft\Windows\CurrentVersion\Search','SearchboxTaskbarMode',0,'DWord')}
         'TaskbarWidgets' {,@($advanced,'TaskbarDa',0,'DWord')}
-        'DarkMode' {,@($personalize,'AppsUseLightTheme',0,'DWord');,@($personalize,'SystemUsesLightTheme',0,'DWord')}
+        'EmptyTaskbar' {
+            ,@('Software\Microsoft\Windows\CurrentVersion\Search','SearchboxTaskbarMode',0,'DWord')
+            foreach ($name in @('TaskbarDa','ShowTaskViewButton','TaskbarMn','ShowCopilotButton','TaskbarAI','TaskbarSD')) {,@($advanced,$name,0,'DWord')}
+        }
+        'DarkMode' {,@($personalize,'AppsUseLightTheme',0,'DWord');,@($personalize,'SystemUsesLightTheme',0,'DWord');,@('Software\Microsoft\Office\16.0\Common','UI Theme',4,'DWord')}
         'AccentGold' {
             $abgr=[BitConverter]::ToInt32([byte[]](255,185,0,255),0)
             $argb=[BitConverter]::ToInt32([byte[]](0,185,255,255),0)
@@ -1301,6 +1428,7 @@ function Get-DesktopPreferenceValues([string]$Setting) {
             ,@('Software\Microsoft\Windows\DWM','ColorPrevalence',1,'DWord')
             ,@('Software\Microsoft\Windows\CurrentVersion\Explorer\Accent','AccentColorMenu',$abgr,'DWord')
             ,@('Software\Microsoft\Windows\CurrentVersion\Explorer\Accent','StartColorMenu',$abgr,'DWord')
+            ,@('Software\Microsoft\Windows\CurrentVersion\Explorer\Accent','AccentPalette','FFE8AD00FFD47000FFC83D00FFB90000CC940000996F0000664A0000FFB90000','Binary')
             ,@('Control Panel\Desktop','AutoColorization',0,'DWord')
             ,@($personalize,'ColorPrevalence',1,'DWord')
         }
@@ -1318,6 +1446,13 @@ function Get-DesktopPreferenceValues([string]$Setting) {
 
 function Set-DesktopPreferenceValue([string]$Hive, $Preference) {
     $path="$Hive\$($Preference.Path)"
+    if ($Preference.Type -eq 'Binary') {
+        $bytes=for ($i=0;$i -lt $Preference.Value.Length;$i+=2) {[Convert]::ToByte($Preference.Value.Substring($i,2),16)}
+        $null=New-Item -Path $path -Force
+        $null=New-ItemProperty -LiteralPath $path -Name $Preference.Name -Value ([byte[]]$bytes) -PropertyType Binary -Force
+        if ([BitConverter]::ToString((Get-ItemProperty -LiteralPath $path).($Preference.Name)).Replace('-','') -cne $Preference.Value.ToUpperInvariant()) {throw 'Binary desktop preference verification failed.'}
+        return
+    }
     if ($Preference.Type -eq 'DWord') {Set-VerifiedDword $path $Preference.Name $Preference.Value; return}
     $null=New-Item -Path $path -Force
     $null=New-ItemProperty -LiteralPath $path -Name $Preference.Name -Value $Preference.Value -PropertyType String -Force
@@ -1361,6 +1496,8 @@ function Assert-SearchUiSupport {
 }
 
 function Test-DesktopSettingState([string]$Setting) {
+    if ($Setting -eq 'SmartAppControl') {return $false}
+    if ($Setting -eq 'QuietStartup') {return Test-SelectedStartupDisabled}
     if ($Setting -eq 'DisableSearchUI') {
         Assert-SearchUiSupport
         $path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'
@@ -1372,11 +1509,12 @@ function Test-DesktopSettingState([string]$Setting) {
         $results=@(Use-ProfileHive $profile {
             param($Hive)
             Assert-LocalDesktopSettings $Setting $Hive
+            if ($Setting -eq 'EmptyTaskbar') {Test-ProfileTaskbarEmpty $Hive $profile}
             foreach ($preference in @(Get-DesktopPreferenceValues $Setting)) {
                 $path="$Hive\$($preference.Path)"
                 if (!(Test-Path -LiteralPath $path)) {$false;continue}
                 $actual=Get-Value (Get-ItemProperty -LiteralPath $path -ErrorAction Stop) $preference.Name
-                $null -ne $actual -and [string]$actual -ceq [string]$preference.Value
+                if ($preference.Type -eq 'Binary') {$null -ne $actual -and [BitConverter]::ToString($actual).Replace('-','') -ceq $preference.Value.ToUpperInvariant()} else {$null -ne $actual -and [string]$actual -ceq [string]$preference.Value}
             }
         })
         if (!$results.Count -or $false -in $results) {return $false}
@@ -1384,7 +1522,9 @@ function Test-DesktopSettingState([string]$Setting) {
     return $true
 }
 
-function Set-SelectedDesktopSetting([ValidateSet('DesktopIcons','TaskbarSearch','TaskbarWidgets','DarkMode','AccentGold','BackgroundMoss','DisableSearchUI','EmptyStartMenu')][string]$Setting) {
+function Set-SelectedDesktopSetting([ValidateSet('DesktopIcons','TaskbarSearch','TaskbarWidgets','DarkMode','AccentGold','BackgroundMoss','DisableSearchUI','EmptyStartMenu','BestPerformance','DynamicLighting','SmartAppControl','QuietStartup','EmptyTaskbar')][string]$Setting) {
+    if ($Setting -eq 'SmartAppControl') {return [pscustomobject]@{Status='Pending';Detail='Open Windows Security > App & browser control > Smart App Control and select Off manually.'}}
+    if ($Setting -eq 'QuietStartup') {return Disable-SelectedStartup}
     if ($Setting -eq 'DisableSearchUI') {
         Assert-SearchUiSupport
         Set-VerifiedDword 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' 'DisableSearch' 1 -Policy
@@ -1401,14 +1541,15 @@ function Set-SelectedDesktopSetting([ValidateSet('DesktopIcons','TaskbarSearch',
             Use-ProfileHive $profile {
                 param($Hive)
                 Assert-LocalDesktopSettings $Setting $Hive
+                if ($Setting -eq 'EmptyTaskbar') {$null=Clear-ProfileTaskbar $Hive $profile}
                 foreach ($preference in @(Get-DesktopPreferenceValues $Setting)) {Set-DesktopPreferenceValue $Hive $preference}
             }
             $applied+=$profile.SID
             if ($profile.SID -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {Send-DesktopPreferenceRefresh $Setting}
-            Send-DeploymentEvent 'Success' $Setting "Preferences verified for $($profile.SID). Sign out and back in if the shell still shows its cached state. No files were deleted."
+            Send-DeploymentEvent 'Success' $Setting "Preferences verified for $($profile.SID). Sign out and back in if the shell still shows its cached state. Taskbar shortcuts, when selected, are backed up before removal."
         } catch {$failed=$true;Add-RunIssue (New-DeploymentIssue 'TNO-503' $_.Exception.Message "$Setting - $($profile.SID)" 'Error' $_)}
     }
-    if ($Setting -eq 'EmptyStartMenu') {$script:Report.RebootRequired=$true}
+    if ($Setting -in @('EmptyStartMenu','EmptyTaskbar','DarkMode','AccentGold')) {$script:Report | Add-Member -NotePropertyName RebootRequired -NotePropertyValue $true -Force}
     if ($failed) {throw (New-TinnosError 'TNO-503' "$Setting could not be configured for every applicable profile. Review policy/profile errors, then retry.")}
     return [pscustomobject]@{Status='Configured';Apply='Current account refresh requested; other profiles next sign-in';Setting=$Setting;Profiles=$applied}
 }
@@ -1436,7 +1577,7 @@ function Invoke-DeploymentSteps($Config, $Office, $Teams, $Policies, [string]$Xm
     $installItems=@(Get-Value $Config 'InstallItems' @('Office','Chrome','GoogleDrive'))
     $removeItems=@(Get-Value $Config 'RemoveItems' @())
     Send-DeploymentEvent 'Task' 'Selected actions' ("Install: {0}. Remove/configure: {1}. Unchecked items will be left alone." -f ($installItems -join ', '),($removeItems -join ', '))
-    if (!$installItems.Count -and !$removeItems.Count -and !(Get-Value $Config 'WallpaperPath' '') -and !(Get-Value $Config 'LockScreenPath' '')) {Send-DeploymentEvent 'Success' 'Selection' 'Nothing selected; no system changes requested.';return}
+    if (!$installItems.Count -and !$removeItems.Count -and !(Get-Value $Config 'WallpaperPath' '') -and !(Get-Value $Config 'LockScreenPath' '') -and !@(Get-Value $Config 'LocalInstallers' @()).Count -and !(Get-Value $Config 'GcpwRegPath' '')) {Send-DeploymentEvent 'Success' 'Selection' 'Nothing selected; no system changes requested.';return}
     $script:Report.Steps += 'Create or verify a Windows restore point before deployment changes'
     $restoreOk = Invoke-MaintenanceStep 'Restore point' {$script:Report.RestorePoint = New-DeploymentRestorePoint} 'TNO-201'
     if (!$restoreOk) {
@@ -1491,6 +1632,14 @@ function Invoke-DeploymentSteps($Config, $Office, $Teams, $Policies, [string]$Xm
             $imagePath=Get-Value $Config ($kind+'Path') ''
             if ($imagePath) {Invoke-ApplicationStep $kind 'ConfigureImage' {Set-SelectedImage $kind $imagePath $Directory}}
         }
+    }
+    if ($Config.AppMode -eq 'Install') {
+        foreach ($file in @(Get-Value $Config 'LocalInstallers' @())) {
+            Invoke-ApplicationStep ([IO.Path]::GetFileName($file)) 'InstallLocal' {Install-LocalApplication $file}
+        }
+        $reg=Get-Value $Config 'GcpwRegPath' ''
+        if ($reg) {Invoke-ApplicationStep 'GCPW registry' 'Import' {Import-GcpwRegistry $reg}}
+        if (Get-Value $Config 'PinInstalledApps' $false) {Invoke-ApplicationStep 'Taskbar' 'Configure' {Set-InstalledTaskbar $Config $Directory}}
     }
     if ($Config.AppMode -eq 'Install' -and 'Chrome' -in $installItems) {
         $script:Report.Steps += '8 Configure Chrome defaults with supported Windows mechanisms'
@@ -1669,30 +1818,117 @@ function Get-TranslucentTBPackage {
     @(Get-AppxPackage -Name '28017CharlesMilette.TranslucentTB' -ErrorAction Stop | Where-Object {$_.Name -eq '28017CharlesMilette.TranslucentTB' -and $_.Publisher -eq 'CN=04797BBC-C7BB-462F-9B66-331C81E27C0E'})
 }
 
+function Get-TranslucentTBMedia([string]$Directory) {
+    $null=New-Item -Path $Directory -ItemType Directory -Force
+    $manifest=Join-Path $Directory 'TranslucentTB.appinstaller'
+    try {
+        Invoke-WebRequest -Uri 'https://translucenttb.github.io/TranslucentTB.appinstaller' -UseBasicParsing -OutFile $manifest -TimeoutSec 60 -ErrorAction Stop
+        $xml=Read-SafeXml $manifest
+        $bundle=$xml.DocumentElement.MainBundle
+        if (!$bundle -or $bundle.Name -cne '28017CharlesMilette.TranslucentTB' -or $bundle.Publisher -cne 'CN=04797BBC-C7BB-462F-9B66-331C81E27C0E') {throw 'Unexpected TranslucentTB package identity.'}
+        $arch=if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {'arm64'} else {'x64'}
+        $assets=@([pscustomobject]@{Node=$bundle;File='TranslucentTB.msixbundle';Bundle=$true})
+        $dependencies=@($xml.SelectNodes('//*[local-name()="Dependencies"]/*') | Where-Object {$_.ProcessorArchitecture -in @($arch,'neutral')})
+        if (!$dependencies.Count) {throw 'Official appinstaller is missing framework dependencies for this architecture.'}
+        foreach ($dependency in $dependencies) {
+            if ($dependency.Name -notin @('Microsoft.VCLibs.140.00.UWPDesktop','Microsoft.VCLibs.140.00','Microsoft.UI.Xaml.2.8') -or $dependency.Publisher -cne 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US') {throw 'Unexpected TranslucentTB framework dependency.'}
+            $assets+=[pscustomobject]@{Node=$dependency;File=($dependency.Name+'-'+$arch+'.appx');Bundle=$false}
+        }
+        $paths=@()
+        foreach ($asset in $assets) {
+            $uri=[uri][string]$asset.Node.Uri
+            if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'github.com' -or $uri.AbsolutePath -notmatch '^/TranslucentTB/TranslucentTB/releases/download/[^/]+/[^/]+$' -or $uri.Query -or $uri.Fragment) {throw 'Unexpected TranslucentTB release download origin.'}
+            $path=Join-Path $Directory $asset.File
+            Send-DeploymentEvent 'Task' 'TranslucentTB' ("Downloading signed package media: "+$asset.File)
+            Invoke-WebRequest -Uri $uri.AbsoluteUri -UseBasicParsing -OutFile $path -TimeoutSec 180 -ErrorAction Stop
+            Assert-AppxMediaIdentity $path ([string]$asset.Node.Name) ([string]$asset.Node.Publisher) -Bundle:$asset.Bundle
+            $paths+=$path
+        }
+        return [pscustomobject]@{Artifact=$paths[0];Dependencies=@($paths | Select-Object -Skip 1);Manifest=$manifest}
+    } catch {
+        if (Test-Path -LiteralPath $manifest) {Remove-Item -LiteralPath $manifest -Force}
+        throw (New-TinnosError 'TNO-404' ("Official TranslucentTB media could not be validated: "+$_.Exception.Message))
+    }
+}
+
+function Assert-AppxMediaIdentity([string]$Path,[string]$Name,[string]$Publisher,[switch]$Bundle) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entry=$archive.GetEntry($(if ($Bundle) {'AppxMetadata/AppxBundleManifest.xml'} else {'AppxManifest.xml'}))
+        if (!$entry -or $entry.Length -gt 1048576) {throw 'Missing or oversized Appx identity manifest.'}
+        $settings=New-Object Xml.XmlReaderSettings; $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit; $settings.XmlResolver=$null
+        $stream=$entry.Open();$reader=[Xml.XmlReader]::Create($stream,$settings)
+        try {$xml=New-Object Xml.XmlDocument;$xml.XmlResolver=$null;$xml.Load($reader)} finally {$reader.Dispose();$stream.Dispose()}
+        $identity=$xml.DocumentElement.Identity
+        if (!$identity -or $identity.Name -cne $Name -or $identity.Publisher -cne $Publisher) {throw 'Downloaded Appx identity/publisher differs from the official manifest.'}
+        # Add-AppxPackage independently validates the actual signature/trust chain.
+    } finally {$archive.Dispose()}
+}
+
+function Get-TranslucentTBStartupPath {
+    Join-Path ([Environment]::GetFolderPath('Startup')) 'TranslucentTB.lnk'
+}
+
+function Test-TranslucentTBRunning {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $session=(Get-Process -Id $PID -ErrorAction Stop).SessionId
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='TranslucentTB.exe'" -ErrorAction Stop)) {
+        if ($process.SessionId -eq $session -and (Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction Stop).Sid -eq $sid) {return $true}
+    }
+    return $false
+}
+
+function Test-TranslucentTBReady {
+    if (!@(Get-TranslucentTBPackage).Count -or !(Test-TranslucentTBRunning)) {return $false}
+    $path=Get-TranslucentTBStartupPath
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) {return $false}
+    $shell=New-Object -ComObject WScript.Shell
+    try {$link=$shell.CreateShortcut($path); return $link.TargetPath -eq "$env:WINDIR\explorer.exe" -and $link.Arguments -like 'shell:AppsFolder\28017CharlesMilette.TranslucentTB_*!*'}
+    finally {[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)}
+}
+
+function Start-TranslucentTB($Package) {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $manifest=Get-AppxPackageManifest -Package $Package -ErrorAction Stop
+    $app=@($manifest.Package.Applications.Application | Where-Object {$_.Executable -match '(^|[\\/])TranslucentTB\.exe$'} | Select-Object -First 1)
+    if (!$app.Count -or !$Package.PackageFamilyName) {throw (New-TinnosError 'TNO-404' 'Installed TranslucentTB activation identity was not found.')}
+    $aumid=$Package.PackageFamilyName+'!'+$app[0].Id
+    if ($aumid -notmatch '^[A-Za-z0-9_.!]+$') {throw 'Unexpected package activation identifier.'}
+    # A normal per-user startup shortcut uses the shell's package activation broker.
+    # No elevated logon task, saved credentials or Microsoft Store UI is required.
+    $path=Get-TranslucentTBStartupPath
+    $null=New-Item -Path ([IO.Path]::GetDirectoryName($path)) -ItemType Directory -Force
+    $shell=New-Object -ComObject WScript.Shell
+    try {
+        $link=$shell.CreateShortcut($path);$link.TargetPath="$env:WINDIR\explorer.exe"
+        $link.Arguments='shell:AppsFolder\'+$aumid;$link.Description='Start TranslucentTB when this user signs in';$link.Save()
+    } finally {[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)}
+    Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList ('shell:AppsFolder\'+$aumid) -WindowStyle Hidden -ErrorAction Stop
+    for ($attempt=0;$attempt -lt 60;$attempt++) {
+        if (Test-TranslucentTBRunning) {return}
+        Start-Sleep -Milliseconds 250
+    }
+    throw (New-TinnosError 'TNO-404' 'TranslucentTB is installed and startup is configured, but it did not start in this user session. Sign into its owning account and retry; first-launch consent or an organization policy may need attention.')
+}
+
 function Install-TranslucentTB([string]$Directory, [switch]$DownloadOnly) {
     if ($DownloadOnly) {
-        $url='https://github.com/TranslucentTB/TranslucentTB/releases/latest/download/TranslucentTB.appinstaller'
-        $path=Join-Path $Directory 'TranslucentTB.appinstaller'
-        try {
-            Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $path -TimeoutSec 60
-            $settings=New-Object Xml.XmlReaderSettings; $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit; $settings.XmlResolver=$null
-            $reader=[Xml.XmlReader]::Create($path,$settings)
-            try {$document=New-Object Xml.XmlDocument;$document.XmlResolver=$null;$document.Load($reader)} finally {$reader.Dispose()}
-            $bundle=$document.DocumentElement.MainBundle
-            if (!$bundle -or [string]$bundle.Name -ne '28017CharlesMilette.TranslucentTB' -or [string]$bundle.Uri -notmatch '^https://github\.com/TranslucentTB/TranslucentTB/releases/download/') {
-                throw 'Unexpected official TranslucentTB appinstaller manifest.'
-            }
-        } catch {if (Test-Path -LiteralPath $path) {Remove-Item -LiteralPath $path -Force};throw}
-        return [pscustomobject]@{Status='Downloaded';Artifact=$path;Reason='Official appinstaller downloaded, not offline application media. Open it as the intended user to download and install the signed app and dependencies.'}
+        $media=Get-TranslucentTBMedia $Directory
+        return [pscustomobject]@{Status='Downloaded';Artifact=$media.Artifact;Dependencies=$media.Dependencies;Manifest=$media.Manifest;Reason='Official application and framework media downloaded; no installation, activation or startup shortcut created.'}
     }
-    if (@(Get-TranslucentTBPackage).Count) {return [pscustomobject]@{Status='AlreadyInstalled';Scope='Current account'}}
-    $installer=Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction Stop | Select-Object -First 1
-    if (!$installer) {throw (New-TinnosError 'TNO-404' 'Install or update Microsoft App Installer from Microsoft Store, then retry TranslucentTB as the intended user.')}
-    $winget=Join-Path $installer.InstallLocation 'winget.exe'
-    Assert-Publisher $winget 'Microsoft'
-    $null=Invoke-Installer $winget 'install --id 9PF4KZ2VN4W9 --source msstore --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity' @(0)
-    if (!@(Get-TranslucentTBPackage).Count) {throw (New-TinnosError 'TNO-404' 'TranslucentTB installation was not verified for the current account. Review Microsoft Store/App Installer policy or install it from Microsoft Store as the intended user.')}
-    return [pscustomobject]@{Status='Installed';Scope='Current account';Source='Microsoft Store 9PF4KZ2VN4W9'}
+    $package=@(Get-TranslucentTBPackage)
+    $status='AlreadyInstalled'
+    if (!$package.Count) {
+        $media=Get-TranslucentTBMedia $Directory
+        # Windows validates the signed bundle and frameworks without Microsoft Store UI.
+        Add-AppxPackage -Path $media.Artifact -DependencyPath $media.Dependencies -ErrorAction Stop
+        $package=@(Get-TranslucentTBPackage);$status='Installed'
+        if (!$package.Count) {throw (New-TinnosError 'TNO-404' 'TranslucentTB package registration was not verified after deployment.')}
+    }
+    Start-TranslucentTB $package[0]
+    if (!(Test-TranslucentTBReady)) {throw (New-TinnosError 'TNO-404' 'TranslucentTB installation, running process and automatic startup could not all be verified.')}
+    return [pscustomobject]@{Status=$status;Scope='Current account';Source='Official GitHub signed MSIX';Running=$true;StartupShortcut=(Get-TranslucentTBStartupPath)}
 }
 
 function Assert-ImagePolicy([ValidateSet('Wallpaper','LockScreen')][string]$Kind) {
@@ -1784,6 +2020,125 @@ function Assert-StartMenuSupport {
     if ($version.EditionID -notmatch '^(Professional|Enterprise|Education|IoTEnterprise)' -or $build -lt 26100 -or ($build -eq 26100 -and [int]$version.UBR -lt 4770)) {
         throw (New-TinnosError 'TNO-503' 'Empty Start requires updated Windows 11 Pro/Enterprise/Education 24H2 (KB5062660) or newer. Start layout changes are not applied on unsupported systems.')
     }
+}
+
+
+function Assert-LocalInstaller($Path) {
+    if ($Path -isnot [string] -or !(Test-Path -LiteralPath $Path -PathType Leaf) -or [IO.Path]::GetExtension($Path) -notin @('.exe','.msi','.msix','.appx','.msixbundle','.appxbundle','.reg')) {throw 'Choose an existing EXE, MSI, MSIX, APPX or REG file.'}
+}
+function Install-LocalApplication([string]$Path) {
+    Assert-LocalInstaller $Path
+    if ([IO.Path]::GetExtension($Path) -eq '.reg') {
+        & "$env:WINDIR\System32\reg.exe" import $Path /reg:64 | Out-Null
+        if ($LASTEXITCODE -ne 0) {throw 'Selected registry file import failed.'}
+        return [pscustomobject]@{Status='Configured';Detail='Selected registry file imported; values are not logged.';Shortcuts=@()}
+    }
+    $roots=@([Environment]::GetFolderPath('CommonPrograms'),[Environment]::GetFolderPath('Programs'))
+    $before=@(Get-ChildItem -LiteralPath $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName+'|'+$_.LastWriteTimeUtc.Ticks})
+    switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
+        '.exe' {$null=Invoke-Installer $Path '' -Interactive}
+        '.msi' {$null=Invoke-Installer "$env:WINDIR\System32\msiexec.exe" ('/i "'+$Path+'" /passive /norestart') -Interactive}
+        default {Add-AppxPackage -Path $Path -ErrorAction Stop}
+    }
+    # Arbitrary installers have no common product-detection contract.
+    [pscustomobject]@{Status='Configured';Detail='Installer completed successfully; product presence is vendor-specific.';Shortcuts=@(Get-ChildItem -LiteralPath $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | Where-Object {($_.FullName+'|'+$_.LastWriteTimeUtc.Ticks) -notin $before} | ForEach-Object {$_.FullName})}
+}
+function Assert-GcpwRegistryFile([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf) -or [IO.Path]::GetExtension($Path) -ne '.reg') {throw 'Choose set_gcpw_token.reg.'}
+    $text=[IO.File]::ReadAllText($Path)
+    if ($text -notmatch 'Windows Registry Editor Version 5.00') {throw 'Invalid registry file header.'}
+    foreach ($line in $text -split '\r?\n') {
+        if ($line.Trim().StartsWith('[') -and $line.Trim() -notmatch '^\[HKEY_LOCAL_MACHINE\\SOFTWARE\\(?:WOW6432Node\\)?Google\\GCPW(?:\\[^\]]*)?\]$') {throw 'GCPW import only accepts keys under HKLM\SOFTWARE\Google\GCPW (including WOW6432Node).'}
+    }
+}
+function Import-GcpwRegistry([string]$Path) {
+    Assert-GcpwRegistryFile $Path
+    & "$env:WINDIR\System32\reg.exe" import $Path /reg:64 | Out-Null
+    if ($LASTEXITCODE -ne 0) {throw 'GCPW registry import failed.'}
+    [pscustomobject]@{Status='Configured';Detail='Selected GCPW registry file imported. Token values are not logged.'}
+}
+function Test-SelectedStartupDisabled {
+    $pattern='PhoneLink|Phone Link|YourPhone|CrossDevice|Mobile devices|Intel.*Graphics|IntelGraphics|IGCC|MicrosoftEdge|msedge'
+    foreach ($hive in @('HKCU:','HKLM:')) {
+        foreach ($kind in @('Run','Run32')) {
+            $run=if ($kind -eq 'Run32') {"$hive\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"} else {"$hive\Software\Microsoft\Windows\CurrentVersion\Run"}
+            if (!(Test-Path -LiteralPath $run)) {continue}
+            $key=Get-Item -LiteralPath $run
+            foreach ($name in $key.GetValueNames()) {
+                if (($name+' '+$key.GetValue($name)) -match $pattern) {
+                    $approved=Get-Value (Get-ItemProperty "$hive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$kind" -ErrorAction SilentlyContinue) $name
+                    if (!$approved -or $approved[0] -notin @(3,7)) {return $false}
+                }
+            }
+        }
+    }
+    foreach ($package in @(Get-AppxPackage | Where-Object {$_.Name -match 'YourPhone|CrossDevice|Intel.*Graphics'})) {
+        foreach ($task in @((Get-AppxPackageManifest $package).SelectNodes('//*[local-name()="StartupTask"]'))) {
+            $path="HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($package.PackageFamilyName)\$($task.GetAttribute('TaskId'))"
+            if ((Get-Value (Get-ItemProperty $path -ErrorAction SilentlyContinue) 'State') -ne 1) {return $false}
+        }
+    }
+    return $true
+}
+function Disable-SelectedStartup {
+    $pattern='PhoneLink|Phone Link|YourPhone|CrossDevice|Mobile devices|Intel.*Graphics|IntelGraphics|IGCC|MicrosoftEdge|msedge'
+    foreach ($hive in @('HKCU:','HKLM:')) {
+        foreach ($kind in @('Run','Run32')) {
+            $run=if ($kind -eq 'Run32') {"$hive\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"} else {"$hive\Software\Microsoft\Windows\CurrentVersion\Run"}
+            if (!(Test-Path -LiteralPath $run)) {continue}
+            $key=Get-Item -LiteralPath $run
+            foreach ($name in $key.GetValueNames()) {
+                if (($name+' '+$key.GetValue($name)) -match $pattern) {
+                    $target="$hive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$kind"
+                    $null=New-Item -Path $target -Force
+                    $null=New-ItemProperty -LiteralPath $target -Name $name -PropertyType Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Force
+                }
+            }
+        }
+    }
+    foreach ($package in @(Get-AppxPackage | Where-Object {$_.Name -match 'YourPhone|CrossDevice|Intel.*Graphics'})) {
+        $manifest=Get-AppxPackageManifest $package
+        foreach ($task in @($manifest.SelectNodes('//*[local-name()="StartupTask"]'))) {
+            $path="HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($package.PackageFamilyName)\$($task.GetAttribute('TaskId'))"
+            Set-VerifiedDword $path 'State' 1
+        }
+    }
+    if (!(Test-SelectedStartupDisabled)) {throw 'Startup disable verification failed.'}
+    [pscustomobject]@{Status='Configured';Detail='Matching Run and packaged startup entries disabled for this account and machine. Sign out to apply.'}
+}
+function Set-InstalledTaskbar($Config,[string]$Directory) {
+    $policy='HKCU:\Software\Policies\Microsoft\Windows\Explorer'
+    if (Get-Value (Get-ItemProperty -LiteralPath $policy -ErrorAction SilentlyContinue) 'StartLayoutFile' '') {throw 'Existing Start layout policy detected; taskbar policy was not replaced.'}
+    $roots=@([Environment]::GetFolderPath('CommonPrograms'),[Environment]::GetFolderPath('Programs'))
+    $selected=@(Get-Value $Config 'InstallItems' @())
+    $patterns=@()
+    if ('Office' -in $selected) {$patterns+='^(Word|Excel|PowerPoint)( 20\d\d)?$'}
+    if ('Chrome' -in $selected) {$patterns+='Google Chrome'}
+    if ('GoogleDrive' -in $selected) {$patterns+='Google Drive'}
+    foreach ($file in @(Get-Value $Config 'LocalInstallers' @()) | Where-Object {[IO.Path]::GetExtension($_) -ne '.reg'}) {$patterns += [regex]::Escape([IO.Path]::GetFileNameWithoutExtension($file))}
+    $pins=@(); $matched=@()
+    foreach ($link in @(Get-ChildItem -LiteralPath $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue)) {
+        if ($patterns.Count -and $link.BaseName -match ($patterns -join '|')) {
+            $pins+='<taskbar:DesktopApp DesktopApplicationLinkPath="'+[Security.SecurityElement]::Escape($link.FullName)+'" />'
+            $matched+=$link.FullName
+        }
+    }
+    if ('TranslucentTB' -in $selected) {
+        foreach ($app in @(Get-StartApps | Where-Object {$_.Name -match 'TranslucentTB'})) {$pins+='<taskbar:UWA AppUserModelID="'+[Security.SecurityElement]::Escape($app.AppID)+'" />'}
+    }
+    foreach ($application in @($script:Report.Applications | Where-Object {$_.Action -eq 'InstallLocal' -and $_.Status -eq 'Configured' -and [IO.Path]::GetExtension($_.Name) -ne '.reg'})) {
+        $links=@(Get-Value $application.Detail 'Shortcuts' @())
+        if (!$links.Count) {throw "No new or updated Start-menu shortcut was detected for $($application.Name). Pin it manually after installation."}
+        foreach ($link in $links) {if ($link -notin $matched) {$pins+='<taskbar:DesktopApp DesktopApplicationLinkPath="'+[Security.SecurityElement]::Escape($link)+'" />'; $matched+=$link}}
+    }
+    if (!$pins.Count) {throw 'No matching installed app shortcuts found for taskbar pinning.'}
+    $path=Join-Path $Directory 'taskbar-layout.xml'
+    $xml='<LayoutModificationTemplate xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification" xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout" xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout" Version="1"><CustomTaskbarLayoutCollection><defaultlayout:TaskbarLayout><taskbar:TaskbarPinList>'+($pins -join '')+'</taskbar:TaskbarPinList></defaultlayout:TaskbarLayout></CustomTaskbarLayoutCollection></LayoutModificationTemplate>'
+    [IO.File]::WriteAllText($path,$xml,(New-Object Text.UTF8Encoding($false)))
+    $null=New-Item -Path $policy -Force
+    $null=New-ItemProperty -LiteralPath $policy -Name 'StartLayoutFile' -Value $path -PropertyType String -Force
+    Set-VerifiedDword $policy 'LockedStartLayout' 1
+    [pscustomobject]@{Status='Configured';Detail='Taskbar policy created; sign out and back in. Custom installers must create a matching Start-menu shortcut.';Shortcuts=$matched}
 }
 
 Export-ModuleMember -Function *

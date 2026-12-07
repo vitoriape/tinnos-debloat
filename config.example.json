@@ -38,6 +38,7 @@
     "RemoteRegistry",
     "PhoneService",
     "DesktopIcons",
+    "EmptyTaskbar",
     "TaskbarSearch",
     "TaskbarWidgets",
     "DarkMode",
@@ -54,5 +55,8 @@
     "Office",
     "Chrome",
     "GoogleDrive"
-  ]
+  ],
+  "LocalInstallers": [],
+  "GcpwRegPath": "",
+  "PinInstalledApps": false
 }

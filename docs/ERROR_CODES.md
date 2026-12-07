@@ -1,6 +1,6 @@
 # Error codes <img src="../assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
 
-![Version](https://img.shields.io/badge/version-2.8.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
+![Version](https://img.shields.io/badge/version-2.9.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
 
 <details>
 <summary><strong>Index</strong></summary>

@@ -1,16 +1,36 @@
 # Changelog <img src="assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
 
-![Version](https://img.shields.io/badge/version-2.8.0-dab467.svg)
+![Version](https://img.shields.io/badge/version-2.9.0-dab467.svg)
 
 <details>
 <summary><strong>Index</strong></summary>
 
 - [Unreleased](#unreleased)
+- [2.9.0 — 2026-12-07](#290--2026-12-07)
 - [Historical Release Notes](#historical-release-notes)
 
 </details>
 
 ## Unreleased
+
+## 2.9.0 — 2026-12-07
+
+### Changed
+
+- Organize the interface into Pickups, No More Wasps and Camera Mode, with a persistent preview/log workspace, measured CPU/RAM charts and a default-No deployment confirmation.
+- Keep added local installers visibly checked; removal uses their X control. Wallpaper and lock-screen choices have independent previews and plain X controls.
+- Preserve the first valid machine CPU/RAM reading in the baseline file and reuse it for BEFORE across runs.
+
+### Fixed
+
+- Show a single final completion summary for success, pending actions, errors or an invalid/missing report.
+- Improve TranslucentTB acquisition, verification and startup handling, yellow-gold accent settings, dark Windows/apps/Office preferences and selected taskbar cleanup.
+
+### Validation
+
+- Compile the portable executable and verify read-only interface, baseline persistence and completion scenarios.
+- Publish as a preview: local antivirus blocks the provisioning module import, so the full mocked provisioning suite and real-machine deployment remain unverified for this release.
+
 
 ### Documentation
 

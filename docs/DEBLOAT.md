@@ -1,6 +1,6 @@
 # Removal, services and desktop settings <img src="../assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
 
-![Version](https://img.shields.io/badge/version-2.8.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
+![Version](https://img.shields.io/badge/version-2.9.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
 
 <details>
 <summary><strong>Index</strong></summary>
@@ -16,7 +16,7 @@
 
 </details>
 
-Select installations in **EQUIP GEAR** and removals/preferences in **REMOVE WASPS**.
+Select installations in **Pickups** and removals/preferences in **No More Wasps**.
 Checked means execute the named action; unchecked means leave it alone. Every app
 line starts with **Uninstall**, every service line with **Deactivate**. Desktop
 preferences use **Hide**, **Enable** or **Set**. Teams removal can also be unchecked; Teams
@@ -181,7 +181,7 @@ These are service startup changes, equivalent to disabling the selected service 
 
 Disabling **WSearch** stops indexing and can affect Start/File Explorer and classic Outlook search speed and results; existing index files are not deleted. Xbox service changes can affect controllers, sign-in and game saves. Server/SMB, VPN, Smart Card, OpenSSH agent, biometrics, Shared PC and Remote Desktop changes can interrupt their respective work features. Disabling BDESVC affects BitLocker management; this tool never decrypts disks, disables protection or changes recovery keys. Parental Controls changes affect family controls. Higher impact service choices start unchecked in both the GUI and the sample config.
 
-Start-menu app and settings search can still work after indexing is disabled: these results are not stored in the file index ([Microsoft explanation](https://devblogs.microsoft.com/windows-search-platform/configuration-and-settings/)). A working Start search does not mean indexing is running. Select **Deactivate Windows Search indexing** under REMOVE WASPS and press **Start**. The success log must confirm `WSearch`, `State: Stopped; startup: Disabled`. You can also verify on the target PC with `Get-Service WSearch | Select-Object Name, Status, StartType`. Hiding the taskbar search box is a separate desktop preference.
+Start-menu app and settings search can still work after indexing is disabled: these results are not stored in the file index ([Microsoft explanation](https://devblogs.microsoft.com/windows-search-platform/configuration-and-settings/)). A working Start search does not mean indexing is running. Select **Deactivate Windows Search indexing** under No More Wasps and press **Debloat**. The success log must confirm `WSearch`, `State: Stopped; startup: Disabled`. You can also verify on the target PC with `Get-Service WSearch | Select-Object Name, Status, StartType`. Hiding the taskbar search box is a separate desktop preference.
 
 Group Policy service ownership and MDM enrollment are checked. Managed, unreadable or conflicting settings are skipped with `TNO-202`; apply them centrally. Access/dependency failures are reported without forcing other services to stop. The tool does not disable Defender, Windows Update, RPC, networking or arbitrary background processes. To undo a service change, use `services.msc` and the previous startup mode recorded in this session, or a verified System Restore point.
 
@@ -300,3 +300,14 @@ change or cancel pending user-cleanup tasks created in a prior run.
 - [Power Automate installation types](https://learn.microsoft.com/en-us/power-automate/desktop-flows/install)
 
 </details>
+
+## Version 2.9.0 Interface
+
+Use No More Wasps to select cleanup actions and Pickups for application installs.
+Added installer files remain checked until removed through X. Camera Mode keeps
+wallpaper and lock-screen selections independent. BEFORE reflects the first valid
+saved measurement; it is not a fresh baseline on every launch. Preview and Logs
+remain available while reviewing selections and results.
+
+The release is a preview pending security review of the local antivirus detection
+on the provisioning module. Do not turn off antivirus to run the engine.

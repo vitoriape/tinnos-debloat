@@ -49,6 +49,7 @@
   {"Id":"SharedPc","Name":"Deactivate Shared PC Account Manager (shpamsvc)","Packages":[],"Services":["shpamsvc"],"DefaultSelected":false},
   {"Id":"Telephony","Name":"Deactivate Telephony / dial-up (TapiSrv)","Packages":[],"Services":["TapiSrv"],"DefaultSelected":false},
   {"Id":"DesktopIcons","Name":"Hide desktop icons (keep files)","Packages":[],"Services":[],"Setting":"DesktopIcons"},
+  {"Id":"EmptyTaskbar","Name":"Hide all taskbar pins and optional buttons (backup; next sign-in)","Packages":[],"Services":[],"Setting":"EmptyTaskbar","DefaultSelected":true},
   {"Id":"TaskbarSearch","Name":"Hide taskbar search bar","Packages":[],"Services":[],"Setting":"TaskbarSearch"},
   {"Id":"TaskbarWidgets","Name":"Hide taskbar news / weather / Widgets","Packages":[],"Services":[],"Setting":"TaskbarWidgets"},
   {"Id":"DarkMode","Name":"Enable dark mode for Windows and apps","Packages":[],"Services":[],"Setting":"DarkMode"},
@@ -67,5 +68,9 @@
   {"Id":"AMDExternalEvents","Name":"Deactivate AMD External Events Utility (may affect display hotkeys / profiles)","Packages":[],"Services":["AMD External Events Utility"],"DefaultSelected":false},
   {"Id":"AMDCrashDefender","Name":"Deactivate AMD Crash Defender Service (disables GPU crash recovery helper)","Packages":[],"Services":["AMD Crash Defender Service"],"DefaultSelected":false},
   {"Id":"CryptographicServices","Name":"Deactivate Cryptographic Services / Servicos de Criptografia (affects Windows Update / signature verification)","Packages":[],"Services":["CryptSvc"],"DefaultSelected":false},
-  {"Id":"EmptyStartMenu","Name":"Hide Start menu content (clear pins, Recommended and All apps; restart)","Packages":[],"Services":[],"Setting":"EmptyStartMenu","DefaultSelected":false}
+  {"Id":"EmptyStartMenu","Name":"Hide Start menu content (clear pins, Recommended and All apps; restart)","Packages":[],"Services":[],"Setting":"EmptyStartMenu","DefaultSelected":true},
+  {"Id":"BestPerformance","Name":"Adjust visual effects for best performance","Packages":[],"Services":[],"Setting":"BestPerformance","DefaultSelected":false},
+  {"Id":"QuietStartup","Name":"Disable startup: Mobile devices, Phone Link, Intel Graphics and Edge","Packages":[],"Services":[],"Setting":"QuietStartup","DefaultSelected":false},
+  {"Id":"DynamicLighting","Name":"Disable Dynamic Lighting and foreground lighting control","Packages":[],"Services":[],"Setting":"DynamicLighting","DefaultSelected":false},
+  {"Id":"SmartAppControl","Name":"Turn off Smart App Control (reduces app protection)","Packages":[],"Services":[],"Setting":"SmartAppControl","DefaultSelected":true}
 ]

@@ -1,4 +1,4 @@
-# Dot-sourced by Run-Tests.ps1. Only mocked operations; no workstation changes.
+﻿# Dot-sourced by Run-Tests.ps1. Only mocked operations; no workstation changes.
 Test 'OneNote is excluded by ODT and not required for Office validation' {
     $xml=New-OfficeConfiguration $config $null (Join-Path $work 'no-onenote.xml')
     Assert ('OneNote' -in @($xml.Configuration.Add.Product.ExcludeApp | ForEach-Object {$_.ID})) 'OneNote exclusion missing.'
@@ -192,16 +192,15 @@ Test 'Optional ASUS, AMD and CryptSvc actions use exact service names and are ne
         Assert ($null -ne $item -and $item.Services.Count -eq 1 -and $item.Services[0] -ceq $expected[$id]) ('Wrong service: '+$id)
         Assert (!$item.DefaultSelected -and $id -notin $config.RemoveItems) ('Unsafe default: '+$id)
     }
-    $form=[TinnosDebloat.Ui]::Create()
+    $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
     try {
-        $form.Controls.Find('deviceType',$true)[0].SelectedIndex=1
-        $form.Controls.Find('manufacturer',$true)[0].SelectedIndex=1
+        $form.Dispose(); $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('ASUSTeK COMPUTER INC.',$true)))
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
         foreach ($id in $expected.Keys) {Assert ($id -notin $selected.RemoveItems) ('GUI preselected optional service: '+$id)}
         $form.SetCleanupChecked('ASUSSystemDiagnosis',$true)
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
         Assert ('ASUSSystemDiagnosis' -in $selected.RemoveItems) 'Explicit service selection lost.'
-        $form.Controls.Find('deviceType',$true)[0].SelectedIndex=0
+        $form.Dispose(); $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
         Assert ('ASUSSystemDiagnosis' -notin $selected.RemoveItems) 'ASUS service leaked to desktop.'
     } finally {$form.Dispose()}
@@ -229,7 +228,7 @@ Test 'Optional services stop and disable with verification, or report absent wit
     }
 }
 Test 'Personalization pickers serialize independent image selections and clear without applying them' {
-    $form=[TinnosDebloat.Ui]::Create()
+    $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
     try {
         $gear=$form.Controls.Find('installList',$true)[0]
         Assert ($gear.Items[3].ToString() -eq 'TranslucentTB' -and !$gear.GetItemChecked(3)) 'TranslucentTB option/default missing.'
@@ -306,52 +305,55 @@ Test 'Image final verification re-reads current state and managed images block l
         Assert (!(& $module {$script:Copied})) 'Policy block happened after mutation.'
     } finally {Reset-Engine}
 }
-Test 'TranslucentTB uses verified App Installer and exact Store identity, verifies installed package (mocked)' {
+Test 'TranslucentTB installs official bundle without Store, starts and verifies both new and existing installations (mocked)' {
     $module=Get-Module Provisioning
     try {
         & $module {
-            $script:Installed=$false;$script:KeepMissing=$false;$script:SignatureChecked=$false
-            function script:Get-TranslucentTBPackage {if($script:Installed){[pscustomobject]@{Name='28017CharlesMilette.TranslucentTB'}}}
-            function script:Get-AppxPackage {[pscustomobject]@{InstallLocation='C:\Protected-AppInstaller'}}
-            function script:Assert-Publisher($Path,$Publisher) {
-                if($Path -notlike '*\winget.exe' -or $Publisher -ne 'Microsoft'){throw 'Wrong tool'};$script:SignatureChecked=$true
-            }
-            function script:Invoke-Installer($FilePath,$Arguments,$SuccessCodes) {
-                if(!$script:SignatureChecked -or $Arguments -notmatch '9PF4KZ2VN4W9 --source msstore --exact'){throw 'Untrusted install source'}
-                $script:Installed=!$script:KeepMissing;0
-            }
+            $script:Installed=$false;$script:KeepMissing=$false;$script:Starts=0;$script:Ready=$true
+            function script:Get-TranslucentTBPackage {if ($script:Installed) {[pscustomobject]@{Name='28017CharlesMilette.TranslucentTB'}}}
+            function script:Get-TranslucentTBMedia {[pscustomobject]@{Artifact='C:\fixture\bundle.msixbundle';Dependencies=@('C:\fixture\framework.appx')}}
+            function script:Add-AppxPackage($Path,$DependencyPath) {if ($Path -notlike '*.msixbundle' -or $DependencyPath.Count -ne 1) {throw 'Missing offline media'};$script:Installed=!$script:KeepMissing}
+            function script:Start-TranslucentTB {$script:Starts++}
+            function script:Test-TranslucentTBReady {$script:Ready}
+            function script:Invoke-Installer {throw 'Must not call winget/Store'}
         }
         Assert ((Install-TranslucentTB $work).Status -eq 'Installed') 'Installation did not verify.'
         Assert ((Install-TranslucentTB $work).Status -eq 'AlreadyInstalled') 'Existing install not reused.'
-        & $module {$script:Installed=$false;$script:KeepMissing=$true}
-        Throws {Install-TranslucentTB $work}
+        Assert ((& $module {$script:Starts}) -eq 2) 'Already installed app did not start.'
+        & $module {$script:Ready=$false};Throws {Install-TranslucentTB $work}
+        & $module {$script:Installed=$false;$script:KeepMissing=$true};Throws {Install-TranslucentTB $work}
     } finally {Reset-Engine}
 }
-Test 'TranslucentTB download-only validates the official manifest and never installs it (mocked)' {
+Test 'TranslucentTB media validates official publisher, architecture and origins without installing (mocked)' {
     $module=Get-Module Provisioning
     try {
         & $module {
-            $script:WrongManifest=$false
+            $script:WrongManifest=$false;$script:MediaChecks=0
             function script:Invoke-WebRequest($Uri,$OutFile) {
-                if($Uri -ne 'https://github.com/TranslucentTB/TranslucentTB/releases/latest/download/TranslucentTB.appinstaller'){throw 'Wrong source'}
-                $name=if($script:WrongManifest){'Unrelated.App'}else{'28017CharlesMilette.TranslucentTB'}
-                [IO.File]::WriteAllText($OutFile,('<AppInstaller><MainBundle Name="'+$name+'" Uri="https://github.com/TranslucentTB/TranslucentTB/releases/download/2026.2/bundle.msixbundle" /></AppInstaller>'))
+                if ([string]$Uri -eq 'https://translucenttb.github.io/TranslucentTB.appinstaller') {
+                    $name=if ($script:WrongManifest) {'Unrelated.App'} else {'28017CharlesMilette.TranslucentTB'}
+                    $arch=if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {'arm64'} else {'x64'}
+                    [IO.File]::WriteAllText($OutFile,('<AppInstaller><MainBundle Name="'+$name+'" Publisher="CN=04797BBC-C7BB-462F-9B66-331C81E27C0E" Uri="https://github.com/TranslucentTB/TranslucentTB/releases/download/2026.2/bundle.msixbundle" /><Dependencies><Package Name="Microsoft.UI.Xaml.2.8" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" ProcessorArchitecture="'+$arch+'" Uri="https://github.com/TranslucentTB/TranslucentTB/releases/download/2026.1/winui.appx" /></Dependencies></AppInstaller>'))
+                } else {[IO.File]::WriteAllText($OutFile,'Fixture only')}
             }
-            function script:Invoke-Installer {throw 'Download-only attempted installation'}
+            function script:Assert-AppxMediaIdentity {$script:MediaChecks++}
+            function script:Add-AppxPackage {throw 'Download-only attempted installation'}
+            function script:Start-TranslucentTB {throw 'Download-only attempted activation'}
         }
-        Assert ((Install-TranslucentTB $work -DownloadOnly).Status -eq 'Downloaded') 'Manifest download failed.'
-        & $module {$script:WrongManifest=$true}
-        Throws {Install-TranslucentTB $work -DownloadOnly}
+        $media=Install-TranslucentTB $work -DownloadOnly
+        Assert ($media.Status -eq 'Downloaded' -and $media.Artifact -like '*.msixbundle' -and $media.Dependencies.Count -eq 1) 'Offline media missing.'
+        Assert ((& $module {$script:MediaChecks}) -eq 2) 'Package/framework identities not checked.'
+        & $module {$script:WrongManifest=$true};Throws {Install-TranslucentTB $work -DownloadOnly}
         Assert (!(Test-Path -LiteralPath (Join-Path $work 'TranslucentTB.appinstaller'))) 'Invalid manifest retained.'
     } finally {Reset-Engine}
 }
 Test 'Empty Start layout is optional, preserves apps and fails on conflicting policy (mocked)' {
     $catalog=Get-Content -LiteralPath (Join-Path $root 'debloat-catalog.json') -Raw | ConvertFrom-Json
     $item=$catalog | Where-Object Id -eq EmptyStartMenu
-    Assert (!$item.DefaultSelected -and $item.Packages.Count -eq 0 -and $item.Services.Count -eq 0) 'Start option removes apps or is automatic.'
+    Assert ($item.DefaultSelected -and $item.Packages.Count -eq 0 -and $item.Services.Count -eq 0) 'Start option removes apps or is automatic.'
     $values=@(Get-DesktopPreferenceValues EmptyStartMenu)
     Assert (($values | Where-Object Name -eq ConfigureStartPins).Value -ceq '{"pinnedList":[]}') 'Pins not cleared.'
-    Assert (($values | Where-Object Name -eq HideRecommendedSection).Value -eq 1 -and ($values | Where-Object Name -eq NoStartMenuMorePrograms).Value -eq 1) 'Start sections not hidden.'
+    Assert (($values | Where-Object Name -eq HideRecommendedSection).Value -eq 1 -and ($values | Where-Object Name -eq NoStartMenuMorePrograms).Value -eq 3) 'Start sections not hidden.'
     $module=Get-Module Provisioning
     try {
         & $module {
@@ -368,35 +370,36 @@ Test 'Wallpaper checklist reopens picker after unchecking, confirms shared lock 
     $file=Join-Path $work 'checklist-wallpaper.png';$bitmap=New-Object Drawing.Bitmap(16,12)
     try {$bitmap.Save($file,[Drawing.Imaging.ImageFormat]::Png)} finally {$bitmap.Dispose()}
     $state=[pscustomobject]@{Picks=0;Confirms=0;Cancel=$false;Share=$true;File=$file;LockPicks=0}
-    $form=[TinnosDebloat.Ui]::Create()
+    $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
     try {
         $form.ImagePicker=[Func[bool,string]]({param($isLock);$state.Picks++;if($isLock){$state.LockPicks++};if($state.Cancel){return $null};return $state.File}.GetNewClosure())
         $form.ConfirmLockScreen=[Func[bool]]({$state.Confirms++;return $state.Share}.GetNewClosure())
-        $gear=$form.Controls.Find('installList',$true)[0]
-        $gear.SetItemChecked(4,$true)
+        $gear=$form.Controls.Find('imageChoices',$true)[0]
+        $gear.SetItemChecked(0,$true)
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
-        Assert ($state.Picks -eq 1 -and $state.Confirms -eq 1 -and $gear.GetItemChecked(5)) 'Shared wallpaper flow did not confirm exactly once.'
+        Assert ($state.Picks -eq 1 -and $state.Confirms -eq 1 -and $gear.GetItemChecked(1)) 'Shared wallpaper flow did not confirm exactly once.'
         Assert ($selected.WallpaperPath -eq $file -and $selected.LockScreenPath -eq $file -and 'Wallpaper' -notin $selected.InstallItems -and 'LockScreen' -notin $selected.InstallItems) 'Image selections became application installs.'
         $preview=$form.Controls.Find('desktopPreview',$true)[0]
         Assert ($preview.WallpaperPath -eq $file) 'Wallpaper preview is stale.'
-        $gear.SetItemChecked(4,$false)
+        $gear.SetItemChecked(0,$false)
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
-        Assert (!$gear.GetItemChecked(5) -and $null -eq $selected.PSObject.Properties['WallpaperPath'] -and $null -eq $selected.PSObject.Properties['LockScreenPath']) 'Unchecking retained linked image changes.'
+        Assert ($gear.GetItemChecked(1) -and $null -eq $selected.PSObject.Properties['WallpaperPath'] -and $selected.LockScreenPath -eq $file) 'Wallpaper removal changed the lock screen.'
         Assert ($preview.WallpaperPath -eq '') 'Preview retained unchecked wallpaper.'
-        $gear.SetItemChecked(4,$true)
+        $gear.SetItemChecked(0,$true)
         Assert ($state.Picks -eq 2 -and $state.Confirms -eq 2) 'Rechecking reused an old selection without reopening the picker.'
-        $gear.SetItemChecked(4,$false);$state.Cancel=$true
-        $gear.SetItemChecked(4,$true)
-        Assert (!$gear.GetItemChecked(4) -and $state.Picks -eq 3 -and $state.Confirms -eq 2) 'Cancelled picker left the item checked or opened confirmation.'
+        $gear.SetItemChecked(0,$false);$state.Cancel=$true
+        $gear.SetItemChecked(0,$true)
+        Assert (!$gear.GetItemChecked(0) -and $state.Picks -eq 3 -and $state.Confirms -eq 2) 'Cancelled picker left the item checked or opened confirmation.'
         $state.Cancel=$false;$state.Share=$false
-        $gear.SetItemChecked(4,$true)
-        Assert (!$gear.GetItemChecked(5) -and $state.Confirms -eq 3) 'No response still selected lock screen.'
-        $gear.SetItemChecked(5,$true)
+        $gear.SetItemChecked(0,$true)
+        $gear.SetItemChecked(1,$false)
+        Assert (!$gear.GetItemChecked(1) -and $state.Confirms -eq 3) 'No response still selected lock screen.'
+        $gear.SetItemChecked(1,$true)
         Assert ($state.LockPicks -eq 1 -and $state.Confirms -eq 3) 'Independent lock-screen option did not open its own picker.'
     } finally {$form.Dispose()}
 }
 Test 'Both select-all and clear-all controls include collapsed sections but exclude hidden manufacturers' {
-    $form=[TinnosDebloat.Ui]::Create()
+    $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
     try {
         $form.SetCleanupSectionExpanded('Apps',$false);$form.SetCleanupSectionExpanded('Services',$false)
         $form.SelectAllCleanup($true)
@@ -407,8 +410,7 @@ Test 'Both select-all and clear-all controls include collapsed sections but excl
         Assert ((($form.SelectedConfiguration() | ConvertFrom-Json).RemoveItems -join ',') -eq $before) 'Expansion changed the selection.'
         $form.SelectAllCleanup($false)
         Assert (($form.SelectedConfiguration() | ConvertFrom-Json).RemoveItems.Count -eq 0) 'Cleanup clear-all retained collapsed actions.'
-        $form.Controls.Find('deviceType',$true)[0].SelectedIndex=1
-        $form.Controls.Find('manufacturer',$true)[0].SelectedIndex=1
+        $form.Dispose(); $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('ASUSTeK COMPUTER INC.',$true)))
         $form.SelectAllCleanup($true)
         $selected=$form.SelectedConfiguration() | ConvertFrom-Json
         Assert ('ASUSSystemDiagnosis' -in $selected.RemoveItems -and 'MyASUS' -in $selected.RemoveItems -and 'DellSupportAssist' -notin $selected.RemoveItems) 'ASUS bulk selection scope failed.'
@@ -421,7 +423,7 @@ Test 'Both select-all and clear-all controls include collapsed sections but excl
     } finally {$form.Dispose()}
 }
 Test 'Desktop taskbar preview follows every app toggle without changing installation selections' {
-    $form=[TinnosDebloat.Ui]::Create()
+    $form=[TinnosDebloat.Ui]::Create((New-Object TinnosDebloat.HardwareIdentity('Unknown',$false)))
     try {
         $gear=$form.Controls.Find('installList',$true)[0];$preview=$form.Controls.Find('desktopPreview',$true)[0]
         Assert ($preview.Programs.Count -eq 3 -and 'Google Chrome' -in $preview.Programs) 'Initial taskbar apps missing.'
