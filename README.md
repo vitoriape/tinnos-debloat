@@ -1,4 +1,6 @@
-# tinnos-debloat <img src="assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
+# Tinnos Debloat <img src="assets/project-icon.svg" width="48" height="48" align="right" alt="Tinnos Debloat"/>
+
+![Project](https://img.shields.io/badge/project-tinnos--debloat-475569?style=flat-square&logo=github&logoColor=white)
 
 Windows 11 cleanup and workstation provisioning, with a restore point before deployment.
 
@@ -13,8 +15,11 @@ Windows 11 cleanup and workstation provisioning, with a restore point before dep
 
 </div>
 
+
+---
+
 <details>
-<summary><strong>Index</strong></summary>
+<summary><strong>☰ Index</strong></summary>
 
 - [About](#about)
 - [Technology](#technology)
@@ -26,12 +31,8 @@ Windows 11 cleanup and workstation provisioning, with a restore point before dep
 - [Results](#results)
 - [Build and Test](#build-and-test)
 - [References](#references)
-- [Virtual Machine](docs/VIRTUAL-MACHINE.md)
-- [Changelog](CHANGELOG.md)
 
 </details>
-
----
 
 ## About
 
@@ -67,8 +68,6 @@ review the detection through your security process before deployment.
 
 ## Technology
 
-<details>
-<summary><strong>View Technology</strong></summary>
 
 | Layer | Technology |
 | --- | --- |
@@ -82,7 +81,6 @@ review the detection through your security process before deployment.
 The portable executable embeds its PowerShell files. Target devices do not need
 Git, Python, a development SDK, or this source repository.
 
-</details>
 
 ## Configuration
 
@@ -264,8 +262,6 @@ does not invoke it.
 
 ## Restore Point
 
-<details>
-<summary><strong>View Restore Point</strong></summary>
 
 **Debloat** attempts to create and verify a Windows restore point before application
 removal, policy changes or installation. System protection is enabled on the
@@ -290,12 +286,9 @@ Selected Store apps likewise require a protected `PreservedAppData` copy before
 uninstallation. Unreadable or redirected app data blocks that app's removal while
 other selections continue. Detached profile containers must be attached to be covered.
 
-</details>
 
 ## Architecture
 
-<details>
-<summary><strong>View Architecture</strong></summary>
 
 ```mermaid
 flowchart TD
@@ -334,12 +327,9 @@ policy covers the Office installation/update path. Separate Intune, Store or
 tenant app assignments must also be reviewed centrally. Chrome's supported default
 policy applies at sign-in; existing `UserChoice` hashes are never modified.
 
-</details>
 
 ## Repository Structure
 
-<details>
-<summary><strong>View Repository Structure</strong></summary>
 
 ```text
 tinnos-debloat/
@@ -370,12 +360,9 @@ tinnos-debloat/
 Only the `.exe` is needed on target devices. Source and tests remain in the
 repository for review and rebuilding.
 
-</details>
 
 ## Results
 
-<details>
-<summary><strong>View Results</strong></summary>
 
 **Details** displays the current run inside the application:
 
@@ -437,12 +424,9 @@ may contain preserved Teams data/authentication material; apply your retention
 rules. Never commit device reports or preserved data to GitHub. `.gitignore`
 excludes runtime paths, local configuration and logs.
 
-</details>
 
 ## Build and Test
 
-<details>
-<summary><strong>View Build and Test</strong></summary>
 
 No NuGet packages or third-party build tools are required:
 
@@ -459,12 +443,9 @@ criteria, restore-point failures and operation ordering using temporary files an
 mocks. They do not install software, change execution policies or create restore
 points. The preview is rendered from the real form without starting deployment.
 
-</details>
 
 ## References
 
-<details>
-<summary><strong>View References</strong></summary>
 
 - [Microsoft Office Deployment Tool](https://www.microsoft.com/en-us/download/details.aspx?id=49117)
 - [ODT XML configuration](https://learn.microsoft.com/en-us/microsoft-365-apps/deploy/office-deployment-tool-configuration-options)
@@ -479,9 +460,3 @@ points. The preview is rendered from the real form without starting deployment.
 - [Hide desktop items policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-desktop#nodesktop)
 - [Taskbar search policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search)
 - [Widgets news/weather policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-newsandinterests)
-
----
-
-Developed by [Vitória Peçanha](https://github.com/vitoriape).
-
-</details>

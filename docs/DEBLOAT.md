@@ -1,20 +1,7 @@
-# Removal, services and desktop settings <img src="../assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
+# Removal, services and desktop settings <img src="../assets/project-icon.svg" width="48" height="48" align="right" alt="Tinnos Debloat"/>
 
 ![Version](https://img.shields.io/badge/version-2.9.0-dab467) ![Platform](https://img.shields.io/badge/platform-Windows_11-0078D4)
 
-<details>
-<summary><strong>Index</strong></summary>
-
-- [Apps](#apps)
-- [Dell, ASUS and desktop utilities](#dell-asus-and-desktop-utilities)
-- [Remote Desktop Connection client](#remote-desktop-connection-client)
-- [Services](#services)
-- [Desktop, taskbar and appearance](#desktop-taskbar-and-appearance)
-- [Additional native removals](#additional-native-removals)
-- [Downloads and failure handling](#downloads-and-failure-handling)
-- [Sources](#sources)
-
-</details>
 
 Select installations in **Pickups** and removals/preferences in **No More Wasps**.
 Checked means execute the named action; unchecked means leave it alone. Every app
@@ -24,10 +11,23 @@ is always excluded from Office regardless. The catalog uses exact package and
 service names, never a broad Microsoft or Xbox wildcard. The interface and engine
 share `debloat-catalog.json`; the upper-right jade pendant is a visual reference.
 
+<details>
+<summary><strong>☰ Index</strong></summary>
+
+- [Apps](#apps)
+- [Dell, ASUS and desktop utilities](#dell-asus-and-desktop-utilities)
+- [Remote Desktop Connection client](#remote-desktop-connection-client)
+- [Services](#services)
+- [Desktop, taskbar and appearance](#desktop-taskbar-and-appearance)
+- [Additional native removals](#additional-native-removals)
+- [Downloads and failure handling](#downloads-and-failure-handling)
+- [Sources](#sources)
+- [Version 2.9.0 Interface](#version-290-interface)
+
+</details>
+
 ## Apps
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 | Selection ID | App | Exact Store package names |
 | --- | --- | --- |
@@ -74,12 +74,9 @@ and `TNO-504` in [the error map](ERROR_CODES.md).
 
 Installed packages are removed for all applicable users, and matching provisioned packages are removed for future users. App data in existing nonspecial local profiles is copied into an administrator/SYSTEM-only `PreservedAppData` directory before Appx removal. Unreadable, locked or redirected data prevents removal of that app. No documents or shared frameworks are recursively deleted. Close apps first; the tool does not force-close them. Windows may reject protected/nonremovable packages. Reboot or sign in and retry when directed. Future Store, Windows or organization assignments may reinstall apps; this utility does not claim to block every deployment source.
 
-</details>
 
 ## Dell, ASUS and desktop utilities
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 These are separate checklist entries, not a blanket vendor removal. Hardware
 drivers, ASUS System Control Interface/hotkey components, unrelated Dell Core Services,
@@ -128,12 +125,9 @@ Uninstalling a utility does not prevent a BIOS installer, Windows Update, Micros
 Store or organization deployment from reinstalling it later. The tool does not
 change firmware settings or delete recovery images to prevent reinstalls.
 
-</details>
 
 ## Remote Desktop Connection client
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 `RemoteDesktopConnection` removes the built-in client (`mstsc.exe`). It is a
 separate, unchecked-by-default entry from `RemoteDesktop`, which disables the
@@ -151,12 +145,9 @@ Older Windows versions receive `TNO-504` and are left intact. Removing this clie
 also affects the RemoteApp and Desktop Connections control panel. Reinstallation
 is available from the Microsoft page linked above.
 
-</details>
 
 ## Services
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 These are service startup changes, equivalent to disabling the selected service through Services. Each service must be both stopped and Disabled to pass verification. No dependent services are force-stopped. The previous startup mode and state appear in the live Log.
 
@@ -185,12 +176,9 @@ Start-menu app and settings search can still work after indexing is disabled: th
 
 Group Policy service ownership and MDM enrollment are checked. Managed, unreadable or conflicting settings are skipped with `TNO-202`; apply them centrally. Access/dependency failures are reported without forcing other services to stop. The tool does not disable Defender, Windows Update, RPC, networking or arbitrary background processes. To undo a service change, use `services.msc` and the previous startup mode recorded in this session, or a verified System Restore point.
 
-</details>
 
 ## Desktop, taskbar and appearance
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 | Selection ID | Per-profile setting |
 | --- | --- |
@@ -216,12 +204,9 @@ Final validation re-reads the saved values; it does not trust only an earlier
 Configured result. Unchecking an action leaves the current state unchanged and
 does not undo a previous change. No Explorer sessions are forcibly terminated.
 
-</details>
 
 ## Additional native removals
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 - `DellConnectedServiceDelivery`: exact DCSD service/application and Subagent
   product entries. The registered service uninstaller owns service teardown;
@@ -262,12 +247,9 @@ References: [Dell DCSD lifecycle](https://www.dell.com/support/kbdoc/en-us/00036
 [ODT exclusion IDs](https://learn.microsoft.com/en-us/microsoft-365-apps/deploy/office-deployment-tool-configuration-options),
 [WebAdvisor removal](https://www.mcafee.com/support/s/article/000001669?language=en_US).
 
-</details>
 
 ## Downloads and failure handling
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 Google Drive is installed with `--silent --skip_launch_new --gsuite_shortcuts=false`; `--desktop_shortcut` is omitted. This prevents new Docs/Sheets/Slides and Drive desktop shortcuts; shortcuts from earlier installations are not deleted. Google account sign-in is never requested.
 
@@ -282,12 +264,9 @@ components or unreadable relevant inventory prevent a claim of full cleanup.
 An empty selection does nothing. Unchecking an item later does not undo a previous
 change or cancel pending user-cleanup tasks created in a prior run.
 
-</details>
 
 ## Sources
 
-<details>
-<summary><strong>View Details</strong></summary>
 
 - [Microsoft ODT overview](https://learn.microsoft.com/en-us/microsoft-365-apps/deploy/overview-office-deployment-tool)
 - [All-user Appx removal](https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage?view=windows-11)
@@ -299,7 +278,6 @@ change or cancel pending user-cleanup tasks created in a prior run.
 - [MyASUS removal](https://www.asus.com/uk/support/faq/1045109/)
 - [Power Automate installation types](https://learn.microsoft.com/en-us/power-automate/desktop-flows/install)
 
-</details>
 
 ## Version 2.9.0 Interface
 

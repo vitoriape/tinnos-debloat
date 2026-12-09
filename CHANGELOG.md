@@ -1,13 +1,19 @@
-# Changelog <img src="assets/emblem.png" height="48" align="right" alt="tinnos-debloat"/>
+# Changelog <img src="assets/project-icon.svg" width="48" height="48" align="right" alt="Tinnos Debloat"/>
 
 ![Version](https://img.shields.io/badge/version-2.9.0-dab467.svg)
 
+
 <details>
-<summary><strong>Index</strong></summary>
+<summary><strong>☰ Index</strong></summary>
 
 - [Unreleased](#unreleased)
 - [2.9.0 — 2026-12-07](#290--2026-12-07)
 - [Historical Release Notes](#historical-release-notes)
+- [Versions](#versions)
+- [Version 2.5.0 - Cleanup and appearance fixes](#version-250---cleanup-and-appearance-fixes)
+- [Interface and cleanup update (2.6)](#interface-and-cleanup-update-26)
+- [Install and personalization options (2.7)](#install-and-personalization-options-27)
+- [Interface refresh (2.8)](#interface-refresh-28)
 
 </details>
 
@@ -47,8 +53,6 @@ The following notes retain the existing project history; publication dates were 
 
 ## Versions
 
-<details>
-<summary><strong>[See/Hide] Version 2.4.0 — Equip gear, remove wasps</strong></summary>
 
 - Two explicit action lists replace App Action and Office options; unchecked actions stay untouched.
 - Fixed Office exclusions for OneDrive, Access and both Outlook versions; Word, Excel, PowerPoint and OneNote remain included.
@@ -56,20 +60,12 @@ The following notes retain the existing project history; publication dates were 
 - Waits for services to stop before disabling; final validation still requires stopped and Disabled.
 - Small jade pendant reference, updated previews, scoped validation and configuration tests.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.3.2 — Remote Desktop Connection</strong></summary>
 
 - Added a separate, opt-in removal for the built-in Remote Desktop Connection client (`mstsc`).
 - Uses the Microsoft uninstaller on Windows 11 23H2+, with its restart prompt visible and no automatic-restart switch.
 - Protects active client sessions and saved RDP files; reports pending removal until client binaries are absent.
 - Remote Desktop Services (`TermService`) remains a separate checklist selection.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.3.1 — Startup and OEM utilities</strong></summary>
 
 - GUI startup no longer sets console encoding; startup exceptions display a visible error dialog.
 - Added a GUI-subsystem regression fixture with no console handles and a forced startup failure.
@@ -78,10 +74,6 @@ The following notes retain the existing project history; publication dates were 
 - Unsupported uninstallers and per-user desktop products receive manual instructions; Armoury Crate uses the official ASUS tool workflow.
 - Updated documentation, error codes, previews and the portable executable.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.3.0 — Selectable cleanup and live activity</strong></summary>
 
 - Fixed false ODT setup validation failures while retaining signed official tools.
 - Expandable app/service checklist, protected app-data copies and all-user/provisioning verification.
@@ -92,10 +84,6 @@ The following notes retain the existing project history; publication dates were 
 - Log and Errors replace the separate Results screen; independent tasks continue after failures.
 - Updated error codes, tests, executable and interface previews.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.2.0 — Results inside the app</strong></summary>
 
 - Fixed PT-BR Office configuration and removed language selectors.
 - Only Start and Details action buttons, with Results, Errors and Log tabs.
@@ -103,10 +91,6 @@ The following notes retain the existing project history; publication dates were 
 - Shared error catalog with recovery actions and native installer exit codes.
 - Updated interface screenshot, tests and Tinnos Wasps naming reference.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.1.0 — Download and continue</strong></summary>
 
 - Download-only default with optional app installation.
 - Grouped action, language and Office settings; explicit mode choices and a clear primary action.
@@ -116,10 +100,6 @@ The following notes retain the existing project history; publication dates were 
 - No automatic sign-in, activation or license-status query.
 - Clear app outcomes and `CompletedWithIssues` status.
 
-</details>
-
-<details>
-<summary><strong>[See/Hide] Version 2.0.0 — Tinnos</strong></summary>
 
 - Independent project identity and portable executable.
 - Minimal selection buttons with expandable execution details.
@@ -127,8 +107,6 @@ The following notes retain the existing project history; publication dates were 
 - Restore point verified before deployment changes.
 - Process-scoped PowerShell setting for packaged scripts.
 - Teams exclusion, data preservation, all-user checks and pending-action reports.
-
-</details>
 
 
 ## Version 2.5.0 - Cleanup and appearance fixes
@@ -186,7 +164,6 @@ Official references:
 - https://learn.microsoft.com/en-us/uwp/api/windows.system.userprofile.lockscreen.setimagefileasync
 
 Development checks use mocked installation, image-setting and policy operations. The live checks only downloaded the official TranslucentTB manifest and read the existing lock-screen stream; no apps, images, Start settings or services were changed on the development PC.
-
 
 
 ## Interface refresh (2.8)

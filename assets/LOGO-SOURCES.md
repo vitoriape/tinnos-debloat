@@ -1,4 +1,4 @@
-# Preview Logo Sources
+# Preview Logo Sources <img src="project-icon.svg" width="48" height="48" align="right" alt="Tinnos Debloat"/>
 
 Chrome and Google Drive images identify those products in the desktop preview.
 They remain the trademarks of their respective owners.
